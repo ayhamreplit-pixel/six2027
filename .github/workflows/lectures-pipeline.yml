@@ -1,4 +1,4 @@
-name: Lectures Pipeline (Best Compatibility + Dual Turbo)
+name: Lectures Pipeline (MP4 Single + Dual Turbo)
 
 on:
   workflow_dispatch:
@@ -67,7 +67,7 @@ jobs:
           U2: ${{ inputs.lecture_2_url }}
         run: |
           set -euo pipefail
-          mkdir -p videos/parts videos/playlists work
+          mkdir -p videos/parts work
           test -f videos/index.json || echo "{}" > videos/index.json
 
           python3 - <<'PY'
@@ -136,23 +136,23 @@ jobs:
           print(f"Queued {len(queue)} lecture(s).")
           PY
 
-      - name: Turbo download, safe split, upload & generate playlists (parallel)
+      - name: Turbo download, split, merge single MP4 & upload (parallel)
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob, hashlib, json, math, os, subprocess, time
+          import glob, hashlib, json, os, subprocess, time
           from concurrent.futures import ThreadPoolExecutor, as_completed
           from urllib.parse import urlsplit
 
           SEGMENT_SECONDS = 600
           DOWNLOAD_TIMEOUT_SEC = 2400
+          MAX_SINGLE_MIB = 1950
           RETRIES = 3
 
           repo = os.environ["REPO_NAME"]
-          branch = os.environ["BRANCH_NAME"]
           ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 
           queue = json.load(open("work/queue.json", encoding="utf-8"))
@@ -169,47 +169,6 @@ jobs:
                   "-of", "default=noprint_wrappers=1:nokey=1", path
               ])
               return r.returncode == 0 and bool((r.stdout or "").strip())
-
-          def build_playlists(manifest, lec_id):
-              parts = manifest.get("parts", [])
-              title = manifest.get("title", lec_id)
-              out_playlists = os.path.join("videos", "playlists")
-              os.makedirs(out_playlists, exist_ok=True)
-
-              # 1) قائمة M3U قياسية متوافقة مع أغلب المشغلات (VLC, MX, Televizo, OttPlayer)
-              m3u_lines = ["#EXTM3U"]
-              for p in parts:
-                  dur_int = max(1, int(round(float(p.get("duration_sec", SEGMENT_SECONDS)))))
-                  m3u_lines.append(f"#EXTINF:{dur_int},{title} - Part {p['index']}")
-                  m3u_lines.append(p["download_url"])
-              m3u_path = os.path.join(out_playlists, f"{lec_id}.m3u")
-              with open(m3u_path, "w", encoding="utf-8") as f:
-                  f.write("\n".join(m3u_lines) + "\n")
-
-              # 2) قائمة HLS VOD (Version 7 + Independent Segments) لأجزاء MP4 المتسلسلة
-              max_dur = max([int(math.ceil(float(p.get("duration_sec", SEGMENT_SECONDS)))) for p in parts] + [SEGMENT_SECONDS])
-              m3u8_lines = [
-                  "#EXTM3U",
-                  "#EXT-X-VERSION:7",
-                  "#EXT-X-INDEPENDENT-SEGMENTS",
-                  f"#EXT-X-TARGETDURATION:{max_dur}",
-                  "#EXT-X-MEDIA-SEQUENCE:0",
-                  "#EXT-X-PLAYLIST-TYPE:VOD",
-              ]
-              for i, p in enumerate(parts):
-                  if i > 0:
-                      m3u8_lines.append("#EXT-X-DISCONTINUITY")
-                  m3u8_lines.append(f"#EXTINF:{float(p['duration_sec']):.2f},")
-                  m3u8_lines.append(p["download_url"])
-              m3u8_lines.append("#EXT-X-ENDLIST")
-              m3u8_path = os.path.join(out_playlists, f"{lec_id}.m3u8")
-              with open(m3u8_path, "w", encoding="utf-8") as f:
-                  f.write("\n".join(m3u8_lines) + "\n")
-
-              return (
-                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u",
-                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8",
-              )
 
           def download_turbo(url, raw_file, referer):
               if ".m3u8" in url:
@@ -259,11 +218,16 @@ jobs:
               tag = f"lecture-{lec_id}"
               out_dir = os.path.join("videos", "parts", lec_id)
               raw_file = os.path.join("work", f"{lec_id}_source.mp4")
+              merged_file = os.path.join("work", f"{lec_id}_full.mp4")
+              concat_list = os.path.join("work", f"{lec_id}_concat.txt")
 
-              def fail(reason):
+              def cleanup_work():
                   for p in glob.glob(os.path.join("work", f"{lec_id}*")):
                       try: os.remove(p)
                       except OSError: pass
+
+              def fail(reason):
+                  cleanup_work()
                   for p in glob.glob(os.path.join(out_dir, "part_*.mp4")):
                       try: os.remove(p)
                       except OSError: pass
@@ -339,11 +303,26 @@ jobs:
                   if not is_valid_video(p):
                       return fail(f"invalid part generated: {os.path.basename(p)}")
 
+              with open(concat_list, "w", encoding="utf-8") as cf:
+                  for p in part_files:
+                      cf.write(f"file '{os.path.abspath(p)}'\n")
+
+              merged_ok = False
+              m_cmd = [
+                  "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+                  "-f", "concat", "-safe", "0", "-i", concat_list,
+                  "-c", "copy", "-movflags", "+faststart", merged_file
+              ]
+              if run_cmd(m_cmd).returncode == 0 and is_valid_video(merged_file):
+                  size_mib = os.path.getsize(merged_file) / (1024 * 1024)
+                  if size_mib < MAX_SINGLE_MIB:
+                      merged_ok = True
+
               if run_cmd(["gh", "release", "view", tag]).returncode != 0:
                   r = run_cmd([
                       "gh", "release", "create", tag,
                       "--title", title,
-                      "--notes", f"Parts for {title}",
+                      "--notes", f"MP4 parts for {title}",
                       "--latest=false"
                   ])
                   if r.returncode != 0:
@@ -356,8 +335,9 @@ jobs:
                       time.sleep(2)
                   return False
 
+              upload_targets = list(part_files) + ([merged_file] if merged_ok else [])
               with ThreadPoolExecutor(max_workers=4) as up_ex:
-                  if not all(up_ex.map(upload_one, part_files)):
+                  if not all(up_ex.map(upload_one, upload_targets)):
                       return fail("release upload failed")
 
               def inspect_part(args):
@@ -384,31 +364,38 @@ jobs:
               with ThreadPoolExecutor(max_workers=4) as ins_ex:
                   parts = list(ins_ex.map(inspect_part, enumerate(part_files, start=1)))
 
+              mp4_parts = [p["download_url"] for p in parts]
+              full_mp4_url = (
+                  f"https://github.com/{repo}/releases/download/{tag}/{os.path.basename(merged_file)}"
+                  if merged_ok else ""
+              )
+              stream_url = full_mp4_url or (mp4_parts[0] if mp4_parts else "")
+
               manifest = {
                   "order": order, "id": lec_id, "title": title,
                   "url_hash": url_hash, "release_tag": tag,
+                  "format": "mp4",
                   "parts_count": len(parts),
                   "total_duration_sec": round(sum(p["duration_sec"] for p in parts), 2),
                   "total_size_bytes": sum(p["size_bytes"] for p in parts),
-                  "mp4_parts": [p["download_url"] for p in parts],
+                  "full_mp4_url": full_mp4_url,
+                  "stream_url": stream_url,
+                  "mp4_parts": mp4_parts,
                   "parts": parts,
               }
-              m3u_raw_url, m3u8_raw_url = build_playlists(manifest, lec_id)
-              manifest["m3u_raw_url"] = m3u_raw_url
-              manifest["m3u8_raw_url"] = m3u8_raw_url
 
               with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
                   json.dump(manifest, f, ensure_ascii=False, indent=2)
 
               for p in part_files:
                   os.remove(p)
+              cleanup_work()
 
               res = {k: v for k, v in manifest.items() if k != "parts"}
               res["status"] = "ready"
-              res["stream_type"] = "mp4_playlist"
               with open(os.path.join("work", f"result_{lec_id}.json"), "w", encoding="utf-8") as f:
                   json.dump(res, f, ensure_ascii=False, indent=2)
-              print(f"DONE [{lec_id}]: {title} -> {m3u_raw_url}")
+              print(f"DONE [{lec_id}]: {title} -> {stream_url}")
               return res
 
           workers = min(2, max(1, len(queue)))
@@ -418,7 +405,7 @@ jobs:
                   fut.result()
           PY
 
-      - name: Update master catalog and playlists
+      - name: Update master MP4 catalog
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
@@ -451,65 +438,52 @@ jobs:
           )
 
           lectures_out = []
-          master_lines = ["#EXTM3U", ""]
           links_lines = []
 
           for item in ordered:
-              lec_id = item.get("id")
-              title = item.get("title", lec_id)
+              title = item.get("title", item.get("id"))
               status = item.get("status", "unknown")
-              m3u_raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u"
-              m3u8_raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8"
               mp4_parts = item.get("mp4_parts", [])
+              full_url = item.get("full_mp4_url", "")
+              stream_url = full_url or item.get("stream_url") or (mp4_parts[0] if mp4_parts else "")
 
               lectures_out.append({
                   "order": item.get("order"),
-                  "id": lec_id,
+                  "id": item.get("id"),
                   "title": title,
                   "status": status,
-                  "parts_count": item.get("parts_count", 0),
+                  "format": "mp4",
+                  "release_tag": item.get("release_tag"),
+                  "parts_count": len(mp4_parts) or item.get("parts_count", 0),
                   "total_duration_sec": item.get("total_duration_sec", 0),
-                  "stream_type": "mp4_playlist",
-                  "m3u_raw_url": m3u_raw,
-                  "m3u8_raw_url": m3u8_raw,
+                  "full_mp4_url": full_url,
+                  "stream_url": stream_url,
                   "mp4_parts": mp4_parts,
                   "error": item.get("error", ""),
               })
 
-              if status == "ready":
-                  master_lines.append(f'#EXTINF:-1 group-title="Lectures",{item.get("order")}. {title}')
-                  master_lines.append(m3u_raw)
-                  links_lines.append(f"{item.get('order')}. {title} | {m3u_raw}")
+              if status == "ready" and stream_url:
+                  links_lines.append(f"{item.get('order')}. {title} | {stream_url}")
 
-          all_catalog = {
+          catalog = {
               "repo": repo,
               "branch": branch,
+              "format": "mp4",
               "total_lectures": len(lectures_out),
-              "master_playlist_raw_url": f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlist.m3u",
-              "all_lectures_m3u8_raw_url": f"https://raw.githubusercontent.com/{repo}/{branch}/videos/all_lectures_m3u8.json",
               "lectures": lectures_out,
           }
-          with open("videos/all_lectures_m3u8.json", "w", encoding="utf-8") as f:
-              json.dump(all_catalog, f, ensure_ascii=False, indent=2)
+          with open("videos/all_lectures_mp4.json", "w", encoding="utf-8") as f:
+              json.dump(catalog, f, ensure_ascii=False, indent=2)
 
-          with open("videos/playlist.m3u", "w", encoding="utf-8") as f:
-              f.write("\n".join(master_lines) + "\n")
-
-          with open("videos/links.txt", "w", encoding="utf-8") as f:
+          with open("videos/mp4_links.txt", "w", encoding="utf-8") as f:
               f.write("\n".join(links_lines) + ("\n" if links_lines else ""))
 
-          lines = [
-              "# فهرس المحاضرات",
-              "",
-              f"- **ملف JSON الجامع:** `{all_catalog['all_lectures_m3u8_raw_url']}`",
-              f"- **قائمة تشغيل كل المحاضرات (M3U):** `{all_catalog['master_playlist_raw_url']}`",
-              "",
-          ]
+          lines = ["# فهرس المحاضرات (MP4)", ""]
           for item in lectures_out:
               lines.append(f"## {item['order']}. {item['title']}")
               lines.append(f"- الحالة: `{item['status']}`")
-              lines.append(f"- رابط `m3u` raw (الأكثر توافقاً): `{item['m3u_raw_url']}`")
-              lines.append(f"- رابط `m3u8` raw (HLS VOD): `{item['m3u8_raw_url']}`")
+              if item.get("stream_url"):
+                  lines.append(f"- رابط التشغيل المباشر: `{item['stream_url']}`")
               if item.get("error"):
                   lines.append(f"- سبب الفشل: `{item['error']}`")
               lines.append("")
@@ -527,7 +501,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Sync lectures playlists and catalog"
+            git commit -m "Sync lectures MP4 catalog"
             git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
             git push
           fi
