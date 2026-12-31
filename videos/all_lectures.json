@@ -1,0 +1,22 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "total_lectures": 1,
+  "master_playlist_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlist.m3u",
+  "catalog_json_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures.json",
+  "lectures": [
+    {
+      "order": 1,
+      "id": "001-6d98ed",
+      "title": "تجربه",
+      "status": "ready",
+      "parts_count": 5,
+      "total_duration_sec": 2519,
+      "split_mode": "copy",
+      "m3u_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-6d98ed.m3u",
+      "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-6d98ed.m3u8",
+      "full_mp4_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/001-6d98ed_full.mp4",
+      "error": ""
+    }
+  ]
+}

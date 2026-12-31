@@ -1,0 +1,60 @@
+{
+  "order": 1,
+  "id": "001-6d98ed",
+  "title": "تجربه",
+  "url_hash": "6d98ed38e2c5af762b9627646ba420f046d6fda37d088e98a468b2bee07b39e8",
+  "release_tag": "lecture-001-6d98ed",
+  "parts_count": 5,
+  "total_duration_sec": 2519.4,
+  "total_size_bytes": 502675716,
+  "mp4_parts": [
+    "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_000.ts",
+    "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_001.ts",
+    "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_002.ts",
+    "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_003.ts",
+    "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_004.ts"
+  ],
+  "full_mp4_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/001-6d98ed_full.mp4",
+  "full_mp4_size_bytes": 481435546,
+  "full_mp4_duration_sec": 2519.41,
+  "parts": [
+    {
+      "index": 1,
+      "file": "seg_000.ts",
+      "size_bytes": 120264728,
+      "duration_sec": 600.02,
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_000.ts"
+    },
+    {
+      "index": 2,
+      "file": "seg_001.ts",
+      "size_bytes": 121659688,
+      "duration_sec": 600.06,
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_001.ts"
+    },
+    {
+      "index": 3,
+      "file": "seg_002.ts",
+      "size_bytes": 122078176,
+      "duration_sec": 600.06,
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_002.ts"
+    },
+    {
+      "index": 4,
+      "file": "seg_003.ts",
+      "size_bytes": 117812644,
+      "duration_sec": 600.06,
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_003.ts"
+    },
+    {
+      "index": 5,
+      "file": "seg_004.ts",
+      "size_bytes": 20860480,
+      "duration_sec": 119.2,
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_004.ts"
+    }
+  ],
+  "split_mode": "copy",
+  "m3u_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-6d98ed.m3u",
+  "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-6d98ed.m3u8"
+}

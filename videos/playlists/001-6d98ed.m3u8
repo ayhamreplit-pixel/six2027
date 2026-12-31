@@ -1,0 +1,17 @@
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:601
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXTINF:600.02,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_000.ts
+#EXTINF:600.06,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_001.ts
+#EXTINF:600.06,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_002.ts
+#EXTINF:600.06,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_003.ts
+#EXTINF:119.20,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/seg_004.ts
+#EXT-X-ENDLIST
