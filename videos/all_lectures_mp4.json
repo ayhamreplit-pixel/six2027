@@ -1,0 +1,42 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "format": "mp4",
+  "total_lectures": 2,
+  "lectures": [
+    {
+      "order": 1,
+      "id": "001-6d98ed",
+      "title": "تيست",
+      "status": "ready",
+      "format": "mp4",
+      "release_tag": "lecture-001-6d98ed",
+      "parts_count": 5,
+      "total_duration_sec": 2519.15,
+      "full_mp4_url": "",
+      "stream_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_000.mp4",
+      "mp4_parts": [
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_000.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_001.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_002.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_003.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-6d98ed/part_004.mp4"
+      ],
+      "error": ""
+    },
+    {
+      "order": 2,
+      "id": "002-474b12",
+      "title": "تيتبنلنبن",
+      "status": "failed",
+      "format": "mp4",
+      "release_tag": "lecture-002-474b12",
+      "parts_count": 0,
+      "total_duration_sec": 0,
+      "full_mp4_url": "",
+      "stream_url": "",
+      "mp4_parts": [],
+      "error": "download failed"
+    }
+  ]
+}
