@@ -1,4 +1,4 @@
-name: Lectures Pipeline (Turbo Dual + M3U8)
+name: Lectures Pipeline (Turbo Dual + Safe M3U8)
 
 on:
   workflow_dispatch:
@@ -136,14 +136,14 @@ jobs:
           print(f"Queued {len(queue)} lecture(s).")
           PY
 
-      - name: Turbo download, split, upload & generate M3U8 (parallel)
+      - name: Turbo download, safe split, upload & generate M3U8 (parallel)
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob, hashlib, json, math, os, re, shutil, subprocess, time
+          import glob, hashlib, json, math, os, subprocess, time
           from concurrent.futures import ThreadPoolExecutor, as_completed
           from urllib.parse import urlsplit
 
@@ -159,6 +159,16 @@ jobs:
 
           def run_cmd(cmd, timeout=None):
               return subprocess.run(cmd, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+          def is_valid_video(path):
+              if not os.path.exists(path) or os.path.getsize(path) <= 0:
+                  return False
+              r = run_cmd([
+                  "ffprobe", "-v", "error", "-select_streams", "v:0",
+                  "-show_entries", "stream=codec_name",
+                  "-of", "default=noprint_wrappers=1:nokey=1", path
+              ])
+              return r.returncode == 0 and bool((r.stdout or "").strip())
 
           def build_m3u8(manifest, lec_id):
               parts = manifest.get("parts", [])
@@ -189,7 +199,7 @@ jobs:
                       "--user-agent", ua, "--referer", referer,
                       "--remux-video", "mp4", "-o", raw_file, url
                   ], timeout=DOWNLOAD_TIMEOUT_SEC)
-                  if r.returncode == 0 and os.path.exists(raw_file) and os.path.getsize(raw_file) > 0:
+                  if r.returncode == 0 and is_valid_video(raw_file):
                       return True
 
               r = run_cmd([
@@ -198,7 +208,7 @@ jobs:
                   "--connect-timeout=15", "-U", ua, f"--referer={referer}",
                   "-d", os.path.dirname(raw_file), "-o", os.path.basename(raw_file), url
               ], timeout=DOWNLOAD_TIMEOUT_SEC)
-              if r.returncode == 0 and os.path.exists(raw_file) and os.path.getsize(raw_file) > 0:
+              if r.returncode == 0 and is_valid_video(raw_file):
                   return True
 
               r = run_cmd([
@@ -208,7 +218,7 @@ jobs:
                   "--user-agent", ua, "--referer", referer,
                   "--remux-video", "mp4", "-o", raw_file, url
               ], timeout=DOWNLOAD_TIMEOUT_SEC)
-              if r.returncode == 0 and os.path.exists(raw_file) and os.path.getsize(raw_file) > 0:
+              if r.returncode == 0 and is_valid_video(raw_file):
                   return True
 
               r = run_cmd([
@@ -217,7 +227,7 @@ jobs:
                   "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
                   "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", raw_file
               ], timeout=DOWNLOAD_TIMEOUT_SEC)
-              return r.returncode == 0 and os.path.exists(raw_file) and os.path.getsize(raw_file) > 0
+              return r.returncode == 0 and is_valid_video(raw_file)
 
           def process_lecture(item):
               lec_id = item["id"]
@@ -263,8 +273,10 @@ jobs:
               if not ok:
                   return fail("download failed")
 
-              probe = run_cmd(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                               "-of", "default=noprint_wrappers=1:nokey=1", raw_file])
+              probe = run_cmd([
+                  "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                  "-of", "default=noprint_wrappers=1:nokey=1", raw_file
+              ])
               try:
                   dur = float((probe.stdout or "0").strip())
               except ValueError:
@@ -276,7 +288,9 @@ jobs:
                   "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
                   "-i", raw_file, "-c", "copy", "-map", "0",
                   "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
-                  "-segment_format", "mp4", "-reset_timestamps", "1",
+                  "-segment_format", "mp4",
+                  "-segment_format_options", "movflags=+faststart",
+                  "-reset_timestamps", "1",
                   os.path.join(out_dir, "part_%03d.mp4")
               ]
               if run_cmd(split_cmd).returncode != 0:
@@ -285,7 +299,9 @@ jobs:
                       "-i", raw_file, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                       "-c:a", "aac", "-b:a", "128k",
                       "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
-                      "-segment_format", "mp4", "-reset_timestamps", "1",
+                      "-segment_format", "mp4",
+                      "-segment_format_options", "movflags=+faststart",
+                      "-reset_timestamps", "1",
                       os.path.join(out_dir, "part_%03d.mp4")
                   ]
                   if run_cmd(re_cmd).returncode != 0:
@@ -298,16 +314,19 @@ jobs:
               if not part_files:
                   return fail("no parts generated")
 
+              for p in part_files:
+                  if not is_valid_video(p):
+                      return fail(f"invalid part generated: {os.path.basename(p)}")
+
               if run_cmd(["gh", "release", "view", tag]).returncode != 0:
-                  r = run_cmd(["gh", "release", "create", tag, "--title", title, "--notes", f"Parts for {title}", "--latest=false"])
+                  r = run_cmd([
+                      "gh", "release", "create", tag,
+                      "--title", title,
+                      "--notes", f"Parts for {title}",
+                      "--latest=false"
+                  ])
                   if r.returncode != 0:
                       return fail("release create failed")
-              else:
-                  assets_r = run_cmd(["gh", "release", "view", tag, "--json", "assets", "--jq", ".assets[].name"])
-                  for asset in (assets_r.stdout or "").splitlines():
-                      asset = asset.strip()
-                      if asset:
-                          run_cmd(["gh", "release", "delete-asset", tag, asset, "--yes"])
 
               def upload_one(p):
                   for _ in range(3):
@@ -328,14 +347,17 @@ jobs:
                   with open(p, "rb") as fh:
                       for chunk in iter(lambda: fh.read(4 * 1024 * 1024), b""):
                           h.update(chunk)
-                  d_r = run_cmd(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                 "-of", "default=noprint_wrappers=1:nokey=1", p])
+                  d_r = run_cmd([
+                      "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                      "-of", "default=noprint_wrappers=1:nokey=1", p
+                  ])
                   try: d = float((d_r.stdout or "0").strip())
                   except ValueError: d = 0.0
+                  dl_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
                   return {
                       "index": idx, "file": name, "size_bytes": size,
                       "duration_sec": round(d, 2), "sha256": h.hexdigest(),
-                      "download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                      "download_url": dl_url,
                   }
 
               with ThreadPoolExecutor(max_workers=4) as ins_ex:
@@ -347,6 +369,7 @@ jobs:
                   "parts_count": len(parts),
                   "total_duration_sec": round(sum(p["duration_sec"] for p in parts), 2),
                   "total_size_bytes": sum(p["size_bytes"] for p in parts),
+                  "mp4_parts": [p["download_url"] for p in parts],
                   "parts": parts,
               }
               m3u8_raw_url = build_m3u8(manifest, lec_id)
@@ -407,11 +430,15 @@ jobs:
 
           lectures_out = []
           master_lines = ["#EXTM3U", ""]
+          links_lines = []
+
           for item in ordered:
               lec_id = item.get("id")
               title = item.get("title", lec_id)
               status = item.get("status", "unknown")
               m3u8_raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8"
+              mp4_parts = item.get("mp4_parts", [])
+
               lectures_out.append({
                   "order": item.get("order"),
                   "id": lec_id,
@@ -421,11 +448,14 @@ jobs:
                   "total_duration_sec": item.get("total_duration_sec", 0),
                   "stream_type": "hls_vod",
                   "m3u8_raw_url": m3u8_raw,
+                  "mp4_parts": mp4_parts,
                   "error": item.get("error", ""),
               })
+
               if status == "ready":
                   master_lines.append(f'#EXTINF:-1 group-title="Lectures",{item.get("order")}. {title}')
                   master_lines.append(m3u8_raw)
+                  links_lines.append(f"{item.get('order')}. {title} | {m3u8_raw}")
 
           all_m3u8 = {
               "repo": repo,
@@ -440,6 +470,9 @@ jobs:
 
           with open("videos/playlist.m3u", "w", encoding="utf-8") as f:
               f.write("\n".join(master_lines) + "\n")
+
+          with open("videos/links.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(links_lines) + ("\n" if links_lines else ""))
 
           lines = [
               "# فهرس المحاضرات (M3U8)",
