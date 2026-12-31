@@ -14,8 +14,8 @@ jobs:
       - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: cfut_AyjnIJBMVR5yuQP8jokhAXxy3WpHhYANbb0eMBpv6c58205e
-          accountId: 339841001f445974902a835c46a7701f
+          apiToken: cfut_YYSn3dBLtLz7Cb2MdULaB2I0BU3pDaCJEWEq0djf768a002e
+          accountId: 026bcca9b09abede05b5da9a1fb400eb
           command: deploy
           workingDirectory: worker
 
