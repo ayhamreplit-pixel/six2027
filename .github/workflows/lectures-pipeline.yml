@@ -1,4 +1,4 @@
-name: Lectures Pipeline (Turbo Dual + Safe M3U8)
+name: Lectures Pipeline (Best Compatibility + Dual Turbo)
 
 on:
   workflow_dispatch:
@@ -136,7 +136,7 @@ jobs:
           print(f"Queued {len(queue)} lecture(s).")
           PY
 
-      - name: Turbo download, safe split, upload & generate M3U8 (parallel)
+      - name: Turbo download, safe split, upload & generate playlists (parallel)
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
@@ -170,25 +170,46 @@ jobs:
               ])
               return r.returncode == 0 and bool((r.stdout or "").strip())
 
-          def build_m3u8(manifest, lec_id):
+          def build_playlists(manifest, lec_id):
               parts = manifest.get("parts", [])
+              title = manifest.get("title", lec_id)
+              out_playlists = os.path.join("videos", "playlists")
+              os.makedirs(out_playlists, exist_ok=True)
+
+              # 1) قائمة M3U قياسية متوافقة مع أغلب المشغلات (VLC, MX, Televizo, OttPlayer)
+              m3u_lines = ["#EXTM3U"]
+              for p in parts:
+                  dur_int = max(1, int(round(float(p.get("duration_sec", SEGMENT_SECONDS)))))
+                  m3u_lines.append(f"#EXTINF:{dur_int},{title} - Part {p['index']}")
+                  m3u_lines.append(p["download_url"])
+              m3u_path = os.path.join(out_playlists, f"{lec_id}.m3u")
+              with open(m3u_path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(m3u_lines) + "\n")
+
+              # 2) قائمة HLS VOD (Version 7 + Independent Segments) لأجزاء MP4 المتسلسلة
               max_dur = max([int(math.ceil(float(p.get("duration_sec", SEGMENT_SECONDS)))) for p in parts] + [SEGMENT_SECONDS])
-              lines = [
+              m3u8_lines = [
                   "#EXTM3U",
-                  "#EXT-X-VERSION:3",
+                  "#EXT-X-VERSION:7",
+                  "#EXT-X-INDEPENDENT-SEGMENTS",
                   f"#EXT-X-TARGETDURATION:{max_dur}",
                   "#EXT-X-MEDIA-SEQUENCE:0",
                   "#EXT-X-PLAYLIST-TYPE:VOD",
               ]
-              for p in parts:
-                  lines.append(f"#EXTINF:{float(p['duration_sec']):.2f},")
-                  lines.append(p["download_url"])
-              lines.append("#EXT-X-ENDLIST")
-
-              m3u8_path = os.path.join("videos", "playlists", f"{lec_id}.m3u8")
+              for i, p in enumerate(parts):
+                  if i > 0:
+                      m3u8_lines.append("#EXT-X-DISCONTINUITY")
+                  m3u8_lines.append(f"#EXTINF:{float(p['duration_sec']):.2f},")
+                  m3u8_lines.append(p["download_url"])
+              m3u8_lines.append("#EXT-X-ENDLIST")
+              m3u8_path = os.path.join(out_playlists, f"{lec_id}.m3u8")
               with open(m3u8_path, "w", encoding="utf-8") as f:
-                  f.write("\n".join(lines) + "\n")
-              return f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8"
+                  f.write("\n".join(m3u8_lines) + "\n")
+
+              return (
+                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u",
+                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8",
+              )
 
           def download_turbo(url, raw_file, referer):
               if ".m3u8" in url:
@@ -372,7 +393,8 @@ jobs:
                   "mp4_parts": [p["download_url"] for p in parts],
                   "parts": parts,
               }
-              m3u8_raw_url = build_m3u8(manifest, lec_id)
+              m3u_raw_url, m3u8_raw_url = build_playlists(manifest, lec_id)
+              manifest["m3u_raw_url"] = m3u_raw_url
               manifest["m3u8_raw_url"] = m3u8_raw_url
 
               with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
@@ -383,10 +405,10 @@ jobs:
 
               res = {k: v for k, v in manifest.items() if k != "parts"}
               res["status"] = "ready"
-              res["stream_type"] = "hls_vod"
+              res["stream_type"] = "mp4_playlist"
               with open(os.path.join("work", f"result_{lec_id}.json"), "w", encoding="utf-8") as f:
                   json.dump(res, f, ensure_ascii=False, indent=2)
-              print(f"DONE [{lec_id}]: {title} -> {m3u8_raw_url}")
+              print(f"DONE [{lec_id}]: {title} -> {m3u_raw_url}")
               return res
 
           workers = min(2, max(1, len(queue)))
@@ -396,7 +418,7 @@ jobs:
                   fut.result()
           PY
 
-      - name: Update master M3U8 catalog and playlist
+      - name: Update master catalog and playlists
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
@@ -436,6 +458,7 @@ jobs:
               lec_id = item.get("id")
               title = item.get("title", lec_id)
               status = item.get("status", "unknown")
+              m3u_raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u"
               m3u8_raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u8"
               mp4_parts = item.get("mp4_parts", [])
 
@@ -446,7 +469,8 @@ jobs:
                   "status": status,
                   "parts_count": item.get("parts_count", 0),
                   "total_duration_sec": item.get("total_duration_sec", 0),
-                  "stream_type": "hls_vod",
+                  "stream_type": "mp4_playlist",
+                  "m3u_raw_url": m3u_raw,
                   "m3u8_raw_url": m3u8_raw,
                   "mp4_parts": mp4_parts,
                   "error": item.get("error", ""),
@@ -454,10 +478,10 @@ jobs:
 
               if status == "ready":
                   master_lines.append(f'#EXTINF:-1 group-title="Lectures",{item.get("order")}. {title}')
-                  master_lines.append(m3u8_raw)
-                  links_lines.append(f"{item.get('order')}. {title} | {m3u8_raw}")
+                  master_lines.append(m3u_raw)
+                  links_lines.append(f"{item.get('order')}. {title} | {m3u_raw}")
 
-          all_m3u8 = {
+          all_catalog = {
               "repo": repo,
               "branch": branch,
               "total_lectures": len(lectures_out),
@@ -466,7 +490,7 @@ jobs:
               "lectures": lectures_out,
           }
           with open("videos/all_lectures_m3u8.json", "w", encoding="utf-8") as f:
-              json.dump(all_m3u8, f, ensure_ascii=False, indent=2)
+              json.dump(all_catalog, f, ensure_ascii=False, indent=2)
 
           with open("videos/playlist.m3u", "w", encoding="utf-8") as f:
               f.write("\n".join(master_lines) + "\n")
@@ -475,16 +499,17 @@ jobs:
               f.write("\n".join(links_lines) + ("\n" if links_lines else ""))
 
           lines = [
-              "# فهرس المحاضرات (M3U8)",
+              "# فهرس المحاضرات",
               "",
-              f"- **ملف JSON الجامع:** `{all_m3u8['all_lectures_m3u8_raw_url']}`",
-              f"- **قائمة تشغيل كل المحاضرات (M3U):** `{all_m3u8['master_playlist_raw_url']}`",
+              f"- **ملف JSON الجامع:** `{all_catalog['all_lectures_m3u8_raw_url']}`",
+              f"- **قائمة تشغيل كل المحاضرات (M3U):** `{all_catalog['master_playlist_raw_url']}`",
               "",
           ]
           for item in lectures_out:
               lines.append(f"## {item['order']}. {item['title']}")
               lines.append(f"- الحالة: `{item['status']}`")
-              lines.append(f"- رابط `m3u8` raw: `{item['m3u8_raw_url']}`")
+              lines.append(f"- رابط `m3u` raw (الأكثر توافقاً): `{item['m3u_raw_url']}`")
+              lines.append(f"- رابط `m3u8` raw (HLS VOD): `{item['m3u8_raw_url']}`")
               if item.get("error"):
                   lines.append(f"- سبب الفشل: `{item['error']}`")
               lines.append("")
@@ -502,7 +527,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Sync lectures M3U8 playlists"
+            git commit -m "Sync lectures playlists and catalog"
             git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
             git push
           fi
