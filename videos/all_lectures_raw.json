@@ -1,0 +1,18 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "all_lectures_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures_raw.json",
+  "total_lectures": 1,
+  "lectures": [
+    {
+      "order": 1,
+      "id": "001-1-de7d8d",
+      "title": "الفصل الثالث - المحاضرة 1",
+      "status": "failed",
+      "release_tag": "lecture-001-1-de7d8d",
+      "parts_count": 0,
+      "manifest_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/parts/001-1-de7d8d/manifest.json",
+      "error": "download failed"
+    }
+  ]
+}
