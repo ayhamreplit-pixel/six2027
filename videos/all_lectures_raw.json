@@ -2,7 +2,7 @@
   "repo": "ayhamreplit-pixel/six2027",
   "branch": "main",
   "all_lectures_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures_raw.json",
-  "total_lectures": 1,
+  "total_lectures": 2,
   "lectures": [
     {
       "order": 1,
@@ -13,6 +13,16 @@
       "parts_count": 0,
       "manifest_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/parts/001-1-de7d8d/manifest.json",
       "error": "download failed"
+    },
+    {
+      "order": 2,
+      "id": "002-ywbsisiwhw-bf2fd2",
+      "title": "ywbsisiwhw",
+      "status": "ready",
+      "release_tag": "lecture-002-ywbsisiwhw-bf2fd2",
+      "parts_count": 5,
+      "manifest_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/parts/002-ywbsisiwhw-bf2fd2/manifest.json",
+      "error": ""
     }
   ]
 }

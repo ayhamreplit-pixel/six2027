@@ -7,5 +7,17 @@
     "release_tag": "lecture-001-1-de7d8d",
     "status": "failed",
     "error": "download failed"
+  },
+  "002-ywbsisiwhw-bf2fd2": {
+    "order": 2,
+    "id": "002-ywbsisiwhw-bf2fd2",
+    "title": "ywbsisiwhw",
+    "url_hash": "bf2fd2143ba1de37ffef6ceee85e6277a2d54fd731586c71c42033c9cfc8a813",
+    "release_tag": "lecture-002-ywbsisiwhw-bf2fd2",
+    "manifest_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/parts/002-ywbsisiwhw-bf2fd2/manifest.json",
+    "parts_count": 5,
+    "total_duration_sec": 2519.15,
+    "total_size_bytes": 481441162,
+    "status": "ready"
   }
 }
