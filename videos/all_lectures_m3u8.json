@@ -1,0 +1,31 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "total_lectures": 2,
+  "master_playlist_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlist.m3u",
+  "all_lectures_m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures_m3u8.json",
+  "lectures": [
+    {
+      "order": 1,
+      "id": "001-1-bf2fd2",
+      "title": "الفصل الثالث - المحاضرة 1",
+      "status": "ready",
+      "parts_count": 5,
+      "total_duration_sec": 2519.15,
+      "stream_type": "hls_vod",
+      "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-1-bf2fd2.m3u8",
+      "error": ""
+    },
+    {
+      "order": 2,
+      "id": "002-2-474b12",
+      "title": "الفصل الثالث - المحاضرة 2",
+      "status": "ready",
+      "parts_count": 7,
+      "total_duration_sec": 3809.82,
+      "stream_type": "hls_vod",
+      "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-2-474b12.m3u8",
+      "error": ""
+    }
+  ]
+}

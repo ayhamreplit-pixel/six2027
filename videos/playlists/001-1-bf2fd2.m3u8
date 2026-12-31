@@ -1,0 +1,16 @@
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:602
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXTINF:601.02,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-bf2fd2/part_000.mp4
+#EXTINF:600.00,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-bf2fd2/part_001.mp4
+#EXTINF:600.00,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-bf2fd2/part_002.mp4
+#EXTINF:600.00,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-bf2fd2/part_003.mp4
+#EXTINF:118.13,
+https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-bf2fd2/part_004.mp4
+#EXT-X-ENDLIST

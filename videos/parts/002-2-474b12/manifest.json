@@ -1,0 +1,69 @@
+{
+  "order": 2,
+  "id": "002-2-474b12",
+  "title": "الفصل الثالث - المحاضرة 2",
+  "url_hash": "474b1222814dbcfdf9534e6f79655105a8a12d6e5c9d8695a62e5a15262bf33b",
+  "release_tag": "lecture-002-2-474b12",
+  "parts_count": 7,
+  "total_duration_sec": 3809.82,
+  "total_size_bytes": 813220379,
+  "parts": [
+    {
+      "index": 1,
+      "file": "part_000.mp4",
+      "size_bytes": 119124942,
+      "duration_sec": 601.02,
+      "sha256": "d6c957189f1df0824239842e47fad2ac5fe8cf21190369c6d8047999da634329",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_000.mp4"
+    },
+    {
+      "index": 2,
+      "file": "part_001.mp4",
+      "size_bytes": 128340121,
+      "duration_sec": 600.0,
+      "sha256": "4e7f1ebaef894536a857194fe991712cbee6bc6e4b5b634d085250c3ebbcbaed",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_001.mp4"
+    },
+    {
+      "index": 3,
+      "file": "part_002.mp4",
+      "size_bytes": 128942745,
+      "duration_sec": 600.0,
+      "sha256": "c26b258467c64045bc0f5b49c2d7cd50040461b121133ca7987f7c134ee018ee",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_002.mp4"
+    },
+    {
+      "index": 4,
+      "file": "part_003.mp4",
+      "size_bytes": 121229619,
+      "duration_sec": 600.0,
+      "sha256": "128f6cfbf4a38ef88ab1eb4c5b67214c1719ef8f4622f472b8f6ab4ef4c19134",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_003.mp4"
+    },
+    {
+      "index": 5,
+      "file": "part_004.mp4",
+      "size_bytes": 137261172,
+      "duration_sec": 600.0,
+      "sha256": "25d245a8d59c1567f299cd547412434fbab2031d4186f76debf6f584c66701d9",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_004.mp4"
+    },
+    {
+      "index": 6,
+      "file": "part_005.mp4",
+      "size_bytes": 132621049,
+      "duration_sec": 600.0,
+      "sha256": "03a70860bceb3cae9e2082fd0c696b68f29a1ec5bd1de9ba6969c5581ebe22d4",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_005.mp4"
+    },
+    {
+      "index": 7,
+      "file": "part_006.mp4",
+      "size_bytes": 45700731,
+      "duration_sec": 208.8,
+      "sha256": "bc4403149345a21b450d17af3fd5e76a6e64d3583e059c5c5e83bda42804e4f4",
+      "download_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-2-474b12/part_006.mp4"
+    }
+  ],
+  "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-2-474b12.m3u8"
+}
