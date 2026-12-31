@@ -3,9 +3,7 @@ name: Deploy Cloudflare Worker
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'worker/**'
-      - '.github/workflows/deploy-worker.yml'
+    paths: ['worker/**', '.github/workflows/deploy-worker.yml']
 
 jobs:
   deploy:
@@ -20,9 +18,3 @@ jobs:
           accountId: 339841001f445974902a835c46a7701f
           command: deploy
           workingDirectory: worker
-
-      - name: Verify
-        run: |
-          echo "✅ Worker URL: https://lectures-accelerator.cloud-aserver.workers.dev"
-          sleep 8
-          curl -s https://lectures-accelerator.cloud-aserver.workers.dev/health || echo "deploying..."
