@@ -1,0 +1,10 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "worker_url": "https://lectures-accelerator.cloud-aserver.workers.dev",
+  "total_courses": 0,
+  "total_lectures": 0,
+  "master_playlist_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlist.m3u",
+  "catalog_json_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures.json",
+  "courses": []
+}
