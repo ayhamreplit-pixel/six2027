@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ترتيب المحاضرات</title>
+<style>
+  :root{
+    --bg:#0f1220; --card:#1a1f36; --card2:#151b30;
+    --accent:#4f8cff; --accent-2:#22c55e; --text:#e8ecf5; --muted:#9aa4c0; --border:#232a44;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;background:var(--bg);color:var(--text)}
+
+  header{
+    padding:14px 20px;background:rgba(26,31,54,.92);backdrop-filter:blur(10px);
+    position:sticky;top:0;z-index:20;border-bottom:1px solid var(--border)
+  }
+  header .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;flex:1;min-width:180px}
+  input,select,button{
+    padding:8px 12px;border-radius:8px;border:1px solid #2a3350;
+    background:#0f1428;color:var(--text);font-size:14px
+  }
+  input{min-width:220px;flex:1;max-width:340px}
+  button{cursor:pointer;transition:background .15s,border-color .15s}
+  button:hover{border-color:var(--accent)}
+  .btn-ghost{background:transparent}
+  .stats-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+  .stats{font-size:12px;color:var(--muted)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .actions button{padding:5px 10px;font-size:12px}
+
+  main{padding:16px 20px;max-width:1400px;margin:0 auto}
+
+  .teacher-block{margin-bottom:28px}
+  .teacher-head{
+    display:flex;align-items:center;gap:12px;margin-bottom:12px;
+    padding:10px 14px;background:var(--card);border-radius:12px;border:1px solid var(--border)
+  }
+  .teacher-avatar{
+    width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#2c5cc5);
+    display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#fff;flex-shrink:0
+  }
+  .teacher-head h2{margin:0;font-size:17px}
+  .teacher-head small{color:var(--muted);font-size:12px}
+
+  .course-block{margin:0 0 14px 0;padding:12px;background:var(--card);border-radius:12px;border:1px solid var(--border)}
+  .course-head{
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--border);cursor:pointer;user-select:none
+  }
+  .course-head h3{margin:0;font-size:15px}
+  .course-meta{display:flex;align-items:center;gap:12px}
+  .course-head small{color:var(--muted);font-size:12px}
+  .progress-wrap{width:110px;height:6px;background:#0f1428;border-radius:999px;overflow:hidden;border:1px solid var(--border)}
+  .progress-bar{height:100%;background:var(--accent-2);width:0;transition:width .25s}
+  .course-head .arrow{transition:transform .2s;color:var(--muted)}
+  .course-block.closed .course-head .arrow{transform:rotate(-90deg)}
+  .course-block.closed .chapters{display:none}
+
+  .chapter{margin:10px 0}
+  .chapter-title{font-size:13px;color:var(--muted);margin-bottom:8px;padding:6px 10px;background:var(--card2);border-radius:8px}
+
+  .lessons-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:12px}
+  .lesson-card{
+    background:var(--card2);border-radius:10px;overflow:hidden;border:1px solid var(--border);
+    display:flex;flex-direction:column;transition:transform .15s,border-color .15s;cursor:pointer;position:relative
+  }
+  .lesson-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .lesson-card.watched{border-color:rgba(34,197,94,.45)}
+
+  .thumb{
+    width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1f36,#0f1428);
+    display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;position:relative;overflow:hidden
+  }
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb .dur{
+    position:absolute;bottom:6px;left:6px;background:rgba(0,0,0,.78);
+    padding:2px 7px;border-radius:6px;font-size:11px;color:#fff
+  }
+  .thumb .order{
+    position:absolute;top:6px;right:6px;background:var(--accent);
+    padding:2px 8px;border-radius:6px;font-size:11px;color:#fff;font-weight:700
+  }
+  .watched-toggle{
+    position:absolute;top:6px;left:6px;z-index:2;border:none;border-radius:6px;
+    padding:2px 7px;font-size:11px;background:rgba(15,20,40,.85);color:var(--muted)
+  }
+  .lesson-card.watched .watched-toggle{background:var(--accent-2);color:#06210f;font-weight:700}
+
+  .lesson-body{padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:4px}
+  .lesson-body h4{margin:0;font-size:13px;line-height:1.4}
+  .lesson-body small{color:var(--muted);font-size:11px}
+
+  .empty{padding:60px;text-align:center;color:var(--muted)}
+
+  /* Modal */
+  .modal-backdrop{
+    position:fixed;inset:0;background:rgba(5,8,18,.75);display:none;
+    align-items:center;justify-content:center;padding:16px;z-index:50
+  }
+  .modal-backdrop.open{display:flex}
+  .modal{
+    width:min(760px,100%);background:var(--card);border:1px solid var(--border);
+    border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.45)
+  }
+  .modal-head{
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    padding:12px 16px;border-bottom:1px solid var(--border)
+  }
+  .modal-head h3{margin:0;font-size:15px}
+  .modal-body{padding:16px;display:flex;flex-direction:column;gap:12px}
+  .modal-body video,.modal-body img.preview{
+    width:100%;max-height:420px;border-radius:10px;background:#0a0e1c;object-fit:contain
+  }
+  .modal-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)}
+  .modal-meta span{background:var(--card2);padding:4px 10px;border-radius:999px;border:1px solid var(--border)}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>📚 ترتيب المحاضرات</h1>
+    <input id="search" type="search" placeholder="بحث: محاضرة / مادة / مدرس...">
+    <select id="teacherFilter"><option value="">كل المدرسين</option></select>
+    <select id="courseFilter"><option value="">كل المواد</option></select>
+    <button id="resetBtn" class="btn-ghost" type="button">إعادة تعيين</button>
+  </div>
+  <div class="stats-row">
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <button id="toggleAllBtn" type="button">طي الكل</button>
+    </div>
+  </div>
+</header>
+
+<main id="app">
+  <div class="empty">جاري تحميل المحاضرات...</div>
+</main>
+
+<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">تفاصيل المحاضرة</h3>
+      <button id="closeModal" type="button">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const STORAGE_KEY = 'watched_lessons_v1';
+
+const state = {
+  lessons: [],
+  watched: new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'))
+};
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
+
+const safeUrl = u => {
+  if (!u || typeof u !== 'string') return '';
+  const trimmed = u.trim();
+  if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('./') || trimmed.startsWith('../') || /^[^:/?#]+\//.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+};
+
+const normalizeAr = s => String(s ?? '')
+  .toLowerCase()
+  .replace(/[أإآ]/g, 'ا')
+  .replace(/ى/g, 'ي')
+  .replace(/ة/g, 'ه')
+  .replace(/[\u064B-\u065F]/g, '');
+
+const getDuration = l => {
+  const sec = Number(l.durationSeconds);
+  if (Number.isFinite(sec) && sec > 0) return sec;
+  const min = Number(l.minutes);
+  if (Number.isFinite(min) && min > 0) return Math.round(min * 60);
+  return 0;
+};
+
+const fmt = s => {
+  s = Math.max(0, Math.floor(Number(s) || 0));
+  if (!s) return '';
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h
+    ? `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`
+    : `${m}:${String(sec).padStart(2,'0')}`;
+};
+
+const fmtMin = s => {
+  s = Math.max(0, Math.floor(Number(s) || 0));
+  if (!s) return '0 دقيقة';
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  return h ? `${h} س ${m} د` : `${m} دقيقة`;
+};
+
+const initials = name => (name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('');
+
+function saveWatched(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([...state.watched]));
+}
+
+function normalizeLesson(raw, idx){
+  if (!raw || typeof raw !== 'object') return null;
+  const lessonId = raw.lessonId ?? raw.id ?? `lesson_${idx}`;
+  const courseId = raw.courseId ?? raw.courseTitle ?? 'default_course';
+  return {
+    lessonId: String(lessonId),
+    lessonTitle: raw.lessonTitle ?? raw.title ?? 'محاضرة بدون عنوان',
+    courseId: String(courseId),
+    courseTitle: raw.courseTitle ?? raw.course ?? 'مادة غير محددة',
+    chapterId: String(raw.chapterId ?? raw.chapterTitle ?? raw.chapter ?? 'عام'),
+    chapterTitle: raw.chapterTitle ?? raw.chapterName ?? '',
+    teacher: raw.teacher ?? raw.instructor ?? '',
+    sortOrder: Number(raw.sortOrder ?? raw.order ?? 0) || 0,
+    durationSeconds: Number(raw.durationSeconds) || 0,
+    minutes: Number(raw.minutes) || 0,
+    thumbnail: safeUrl(raw.thumbnail ?? raw.thumb ?? raw.image ?? ''),
+    videoUrl: safeUrl(raw.videoUrl ?? raw.url ?? raw.streamUrl ?? '')
+  };
+}
+
+async function load(){
+  const res = await fetch('servers.json', { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+
+  let list = [];
+  if (Array.isArray(data)) {
+    list = data;
+  } else if (Array.isArray(data?.lessons)) {
+    list = data.lessons;
+  } else if (Array.isArray(data?.servers)) {
+    for (const s of data.servers) {
+      if (Array.isArray(s)) list.push(...s);
+      else if (Array.isArray(s?.lessons)) list.push(...s.lessons);
+    }
+  }
+
+  const map = new Map();
+  list.forEach((raw, i) => {
+    const item = normalizeLesson(raw, i);
+    if (item && !map.has(item.lessonId)) map.set(item.lessonId, item);
+  });
+
+  state.lessons = [...map.values()];
+  if (!state.lessons.length) throw new Error('لا توجد محاضرات داخل servers.json');
+
+  buildTeacherFilter();
+  buildCourseFilter();
+  render();
+}
+
+function buildTeacherFilter(){
+  const teachers = [...new Set(state.lessons.map(l => l.teacher).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'ar'));
+  $('#teacherFilter').innerHTML = '<option value="">كل المدرسين</option>' +
+    teachers.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+}
+
+function buildCourseFilter(){
+  const tf = $('#teacherFilter').value;
+  const prevCourse = $('#courseFilter').value;
+  const courses = new Map();
+
+  state.lessons.forEach(l => {
+    if (tf && l.teacher !== tf) return;
+    if (!courses.has(l.courseId)) courses.set(l.courseId, l.courseTitle);
+  });
+
+  $('#courseFilter').innerHTML = '<option value="">كل المواد</option>' +
+    [...courses.entries()]
+      .sort((a, b) => a[1].localeCompare(b[1], 'ar'))
+      .map(([id, title]) => `<option value="${esc(id)}">${esc(title)}</option>`).join('');
+
+  if (courses.has(prevCourse)) $('#courseFilter').value = prevCourse;
+}
+
+function openModal(lesson){
+  const dur = getDuration(lesson);
+  $('#modalTitle').textContent = lesson.lessonTitle;
+  const media = lesson.videoUrl
+    ? `<video src="${esc(lesson.videoUrl)}" controls playsinline preload="metadata"></video>`
+    : (lesson.thumbnail ? `<img class="preview" src="${esc(lesson.thumbnail)}" alt="${esc(lesson.lessonTitle)}">` : '');
+
+  $('#modalBody').innerHTML = `
+    ${media}
+    <div class="modal-meta">
+      <span>المادة: ${esc(lesson.courseTitle)}</span>
+      ${lesson.teacher ? `<span>المدرس: ${esc(lesson.teacher)}</span>` : ''}
+      <span>الفصل: ${esc(lesson.chapterTitle || lesson.chapterId)}</span>
+      ${dur ? `<span>المدة: ${fmtMin(dur)}</span>` : ''}
+    </div>
+  `;
+  $('#modalBackdrop').classList.add('open');
+}
+
+function closeModal(){
+  const video = $('#modalBody video');
+  if (video) video.pause();
+  $('#modalBackdrop').classList.remove('open');
+}
+
+function render(){
+  const q = normalizeAr($('#search').value.trim());
+  const tf = $('#teacherFilter').value;
+  const cf = $('#courseFilter').value;
+
+  const filtered = state.lessons.filter(l => {
+    if (tf && l.teacher !== tf) return false;
+    if (cf && l.courseId !== cf) return false;
+    if (!q) return true;
+    const hay = normalizeAr(`${l.lessonTitle} ${l.courseTitle} ${l.teacher} ${l.chapterTitle} ${l.chapterId}`);
+    return hay.includes(q);
+  });
+
+  const totalDur = filtered.reduce((a, l) => a + getDuration(l), 0);
+  const watchedCount = filtered.filter(l => state.watched.has(l.lessonId)).length;
+  const teacherCount = new Set(filtered.map(l => l.teacher).filter(Boolean)).size;
+  const courseCount = new Set(filtered.map(l => l.courseId)).size;
+
+  $('#stats').textContent =
+    `${filtered.length} محاضرة • ${watchedCount} مكتملة • ${courseCount} مادة • ${teacherCount} مدرس • إجمالي المدة: ${fmtMin(totalDur)}`;
+
+  const app = $('#app');
+  if (!filtered.length) {
+    app.innerHTML = '<div class="empty">لا توجد نتائج مطابقة</div>';
+    return;
+  }
+
+  const tree = new Map();
+  for (const l of filtered) {
+    const tKey = l.teacher || 'غير محدد';
+    if (!tree.has(tKey)) tree.set(tKey, new Map());
+    const tMap = tree.get(tKey);
+    if (!tMap.has(l.courseId)) tMap.set(l.courseId, { title: l.courseTitle, chapters: new Map() });
+    const cObj = tMap.get(l.courseId);
+    if (!cObj.chapters.has(l.chapterId)) {
+      cObj.chapters.set(l.chapterId, { title: l.chapterTitle || l.chapterId, items: [] });
+    }
+    cObj.chapters.get(l.chapterId).items.push(l);
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  for (const [teacher, courses] of tree) {
+    const block = document.createElement('section');
+    block.className = 'teacher-block';
+
+    const allCourseLessons = [...courses.values()].flatMap(c => [...c.chapters.values()].flatMap(ch => ch.items));
+    const head = document.createElement('div');
+    head.className = 'teacher-head';
+    head.innerHTML = `
+      <div class="teacher-avatar">${esc(initials(teacher))}</div>
+      <div>
+        <h2>${esc(teacher)}</h2>
+        <small>${courses.size} مادة • ${allCourseLessons.length} محاضرة</small>
+      </div>`;
+    block.appendChild(head);
+
+    for (const [, course] of courses) {
+      const cLessons = [...course.chapters.values()].flatMap(ch => ch.items);
+      const cWatched = cLessons.filter(l => state.watched.has(l.lessonId)).length;
+      const pct = cLessons.length ? Math.round((cWatched / cLessons.length) * 100) : 0;
+
+      const cBlock = document.createElement('div');
+      cBlock.className = 'course-block';
+
+      const cHead = document.createElement('div');
+      cHead.className = 'course-head';
+      cHead.innerHTML = `
+        <div>
+          <h3>${esc(course.title)}</h3>
+          <small>${cLessons.length} محاضرة • ${pct}% مكتمل</small>
+        </div>
+        <div class="course-meta">
+          <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
+          <span class="arrow">▾</span>
+        </div>`;
+      cHead.onclick = () => cBlock.classList.toggle('closed');
+      cBlock.appendChild(cHead);
+
+      const chaptersWrap = document.createElement('div');
+      chaptersWrap.className = 'chapters';
+
+      for (const [, chData] of course.chapters) {
+        chData.items.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        const ch = document.createElement('div');
+        ch.className = 'chapter';
+
+        const total = chData.items.reduce((a, l) => a + getDuration(l), 0);
+        ch.innerHTML = `<div class="chapter-title">الفصل: ${esc(chData.title)} — ${chData.items.length} محاضرة • ${fmtMin(total)}</div>`;
+
+        const grid = document.createElement('div');
+        grid.className = 'lessons-grid';
+
+        for (const l of chData.items) {
+          const isWatched = state.watched.has(l.lessonId);
+          const card = document.createElement('div');
+          card.className = 'lesson-card' + (isWatched ? ' watched' : '');
+          const dur = getDuration(l);
+
+          card.innerHTML = `
+            <div class="thumb">
+              ${l.thumbnail
+                ? `<img src="${esc(l.thumbnail)}" alt="${esc(l.lessonTitle)}" loading="lazy">`
+                : 'لا صورة'}
+              ${l.sortOrder ? `<span class="order">#${l.sortOrder}</span>` : ''}
+              <button class="watched-toggle" type="button" title="تحديد كمشاهدة">${isWatched ? '✓ مكتمل' : 'مشاهدة'}</button>
+              ${dur ? `<span class="dur">${fmt(dur)}</span>` : ''}
+            </div>
+            <div class="lesson-body">
+              <h4>${esc(l.lessonTitle)}</h4>
+              <small>${esc(l.courseTitle)}</small>
+              ${l.teacher ? `<small>${esc(l.teacher)}</small>` : ''}
+            </div>`;
+
+          card.querySelector('.watched-toggle').onclick = e => {
+            e.stopPropagation();
+            if (state.watched.has(l.lessonId)) state.watched.delete(l.lessonId);
+            else state.watched.add(l.lessonId);
+            saveWatched();
+            render();
+          };
+
+          card.onclick = () => openModal(l);
+          grid.appendChild(card);
+        }
+
+        ch.appendChild(grid);
+        chaptersWrap.appendChild(ch);
+      }
+
+      cBlock.appendChild(chaptersWrap);
+      block.appendChild(cBlock);
+    }
+
+    fragment.appendChild(block);
+  }
+
+  app.innerHTML = '';
+  app.appendChild(fragment);
+}
+
+$('#search').addEventListener('input', render);
+$('#teacherFilter').addEventListener('change', () => {
+  buildCourseFilter();
+  render();
+});
+$('#courseFilter').addEventListener('change', render);
+
+$('#resetBtn').addEventListener('click', () => {
+  $('#search').value = '';
+  $('#teacherFilter').value = '';
+  buildCourseFilter();
+  $('#courseFilter').value = '';
+  render();
+});
+
+$('#toggleAllBtn').addEventListener('click', () => {
+  const blocks = [...document.querySelectorAll('.course-block')];
+  if (!blocks.length) return;
+  const shouldClose = blocks.some(b => !b.classList.contains('closed'));
+  blocks.forEach(b => b.classList.toggle('closed', shouldClose));
+  $('#toggleAllBtn').textContent = shouldClose ? 'فتح الكل' : 'طي الكل';
+});
+
+$('#closeModal').addEventListener('click', closeModal);
+$('#modalBackdrop').addEventListener('click', e => {
+  if (e.target === $('#modalBackdrop')) closeModal();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+
+load().catch(e => {
+  $('#app').innerHTML = `<div class="empty">فشل تحميل servers.json — ${esc(e.message)}</div>`;
+  console.error(e);
+});
+</script>
+</body>
+</html>
