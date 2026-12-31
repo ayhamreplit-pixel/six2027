@@ -1,4 +1,4 @@
-name: Lectures Pipeline (Title + URL Only)
+name: Lectures Pipeline (Fast Turbo)
 
 on:
   workflow_dispatch:
@@ -33,10 +33,18 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Install tools
+      - name: Setup Python & yt-dlp cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install fast download & media tools
         run: |
+          set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg jq python3
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg aria2 curl jq ca-certificates
+          python3 -m pip install --quiet --upgrade --break-system-packages yt-dlp || python3 -m pip install --quiet --upgrade yt-dlp
 
       - name: Prepare and register lecture
         env:
@@ -58,7 +66,6 @@ jobs:
           index_path = "videos/index.json"
           data = json.load(open(index_path, encoding="utf-8"))
 
-          # إذا كان نفس الرابط موجوداً مسبقاً نعيد استخدام معرّفه وترتيبه
           url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
           existing_id = None
           existing_order = None
@@ -90,11 +97,11 @@ jobs:
               json.dump(meta, f, ensure_ascii=False, indent=2)
           PY
 
-      - name: Download, split, upload to Release and build manifest
+      - name: Turbo download, split, upload to Release & manifest
         run: |
           set -euo pipefail
           SEGMENT_SECONDS=600
-          DOWNLOAD_TIMEOUT_SEC=1800
+          DOWNLOAD_TIMEOUT_SEC=2400
           RETRIES=3
 
           id=$(jq -r '.id' work/current_lecture.json)
@@ -109,7 +116,7 @@ jobs:
 
           record_failure() {
             local reason="$1"
-            rm -f "$raw_file" "${out_dir}"/part_*.mp4
+            rm -f "${work_prefix:-work/${id}}"* "${out_dir}"/part_*.mp4
             jq -n \
               --argjson order "$order" \
               --arg id "$id" \
@@ -125,21 +132,62 @@ jobs:
           mkdir -p "$out_dir"
           rm -f "${out_dir}"/part_*.mp4 "$raw_file"
 
+          download_turbo() {
+            local src="$1" dst="$2"
+            # 1) إذا كان HLS (.m3u8) استخدم yt-dlp مع تحميل متوازٍ للمقاطع
+            if [[ "$src" == *".m3u8"* ]]; then
+              if timeout "$DOWNLOAD_TIMEOUT_SEC" yt-dlp \
+                --no-warnings --no-part --concurrent-fragments 16 \
+                --retries 5 --fragment-retries 10 \
+                --remux-video mp4 \
+                -o "$dst" "$src"; then
+                return 0
+              fi
+            fi
+
+            # 2) تحميل متعدد الاتصالات عبر aria2c للملفات المباشرة
+            if timeout "$DOWNLOAD_TIMEOUT_SEC" aria2c \
+              -x 16 -s 16 -k 1M --file-allocation=none \
+              --max-tries=5 --retry-wait=2 --connect-timeout=15 \
+              -d "$(dirname "$dst")" -o "$(basename "$dst")" "$src" 2>/dev/null; then
+              return 0
+            fi
+
+            # 3) محاولة yt-dlp العامة (تدعم قوائم وبثوث كثيرة)
+            if timeout "$DOWNLOAD_TIMEOUT_SEC" yt-dlp \
+              --no-warnings --no-part --concurrent-fragments 12 \
+              --retries 5 --fragment-retries 10 \
+              --remux-video mp4 \
+              -o "$dst" "$src" 2>/dev/null; then
+              return 0
+            fi
+
+            # 4) fallback أخير عبر ffmpeg مع إعادة اتصال
+            timeout "$DOWNLOAD_TIMEOUT_SEC" ffmpeg -nostdin -y -hide_banner -loglevel error \
+              -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 \
+              -i "$src" -c copy -bsf:a aac_adtstoasc -movflags +faststart "$dst"
+          }
+
           ok=0
           for attempt in $(seq 1 "$RETRIES"); do
-            echo "DOWNLOAD attempt $attempt/$RETRIES: $title"
-            if timeout "$DOWNLOAD_TIMEOUT_SEC" ffmpeg -nostdin -y -hide_banner -loglevel error \
-              -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 \
-              -i "$url" -c copy -bsf:a aac_adtstoasc -movflags +faststart "$raw_file"; then
+            echo "TURBO DOWNLOAD attempt $attempt/$RETRIES: $title"
+            if download_turbo "$url" "$raw_file"; then
               ok=1
               break
             fi
-            sleep 3
+            sleep 2
           done
 
-          if [ "$ok" -ne 1 ]; then
-            record_failure "download failed"
+          if [ "$ok" -ne 1 ] || [ ! -s "$raw_file" ]; then
+            record_failure "download failed after turbo & fallback attempts"
             exit 0
+          fi
+
+          # تأكد من أن الحاوية MP4 جاهزة للتقسيم السريع
+          if [[ "$raw_file" != *.mp4 ]] || ! ffprobe -v error "$raw_file" >/dev/null 2>&1; then
+            tmp_mp4="work/${id}_remux.mp4"
+            ffmpeg -nostdin -y -hide_banner -loglevel error \
+              -i "$raw_file" -c copy -movflags +faststart "$tmp_mp4" && mv "$tmp_mp4" "$raw_file"
           fi
 
           duration=$(ffprobe -v error -show_entries format=duration \
@@ -149,6 +197,7 @@ jobs:
             exit 0
           fi
 
+          echo "SPLIT [$id] every ${SEGMENT_SECONDS}s"
           if ! ffmpeg -nostdin -y -hide_banner -loglevel error \
             -i "$raw_file" -c copy -map 0 \
             -f segment -segment_time "$SEGMENT_SECONDS" -segment_format mp4 \
@@ -182,7 +231,8 @@ jobs:
             fi
           fi
 
-          gh release upload "$tag" "${out_dir}"/part_*.mp4 --clobber || {
+          # رفع متوازٍ للأجزاء عبر xargs
+          ls -1 "${out_dir}"/part_*.mp4 | xargs -n 1 -P 4 -I{} gh release upload "$tag" "{}" --clobber || {
             record_failure "release upload failed"
             exit 0
           }
@@ -197,6 +247,7 @@ jobs:
           BRANCH_NAME="${GITHUB_REF_NAME}" \
           python3 - <<'PY'
           import glob, hashlib, json, os, subprocess
+          from concurrent.futures import ThreadPoolExecutor
 
           out_dir = os.environ["OUT_DIR"]
           tag = os.environ["RELEASE_TAG"]
@@ -204,16 +255,15 @@ jobs:
           branch = os.environ["BRANCH_NAME"]
           lec_id = os.environ["LEC_ID"]
 
-          parts = []
-          total_size = 0
-          total_dur = 0.0
+          files = sorted(glob.glob(os.path.join(out_dir, "part_*.mp4")))
 
-          for idx, p in enumerate(sorted(glob.glob(os.path.join(out_dir, "part_*.mp4"))), start=1):
+          def inspect_part(args):
+              idx, p = args
               name = os.path.basename(p)
               size = os.path.getsize(p)
               h = hashlib.sha256()
               with open(p, "rb") as fh:
-                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                  for chunk in iter(lambda: fh.read(4 * 1024 * 1024), b""):
                       h.update(chunk)
               dur_str = subprocess.check_output(
                   ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -221,16 +271,20 @@ jobs:
                   text=True
               ).strip()
               dur = float(dur_str) if dur_str else 0.0
-              total_size += size
-              total_dur += dur
-              parts.append({
+              return {
                   "index": idx,
                   "file": name,
                   "size_bytes": size,
                   "duration_sec": round(dur, 2),
                   "sha256": h.hexdigest(),
                   "download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}"
-              })
+              }
+
+          with ThreadPoolExecutor(max_workers=4) as ex:
+              parts = list(ex.map(inspect_part, enumerate(files, start=1)))
+
+          total_size = sum(p["size_bytes"] for p in parts)
+          total_dur = sum(p["duration_sec"] for p in parts)
 
           manifest_raw_url = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/parts/{lec_id}/manifest.json"
           manifest = {
