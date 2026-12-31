@@ -1,0 +1,51 @@
+{
+  "001-1-6d98ed": {
+    "order": 1,
+    "id": "001-1-6d98ed",
+    "title": "المحاضره 1 - فصل ثالث - كيمياء",
+    "url_hash": "6d98ed38e2c5af762b9627646ba420f046d6fda37d088e98a468b2bee07b39e8",
+    "release_tag": "lecture-001-1-6d98ed",
+    "parts_count": 5,
+    "total_duration_sec": 2519.4,
+    "total_size_bytes": 502675716,
+    "mp4_parts": [
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/seg_000.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/seg_001.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/seg_002.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/seg_003.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/seg_004.ts"
+    ],
+    "full_mp4_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-1-6d98ed/001-1-6d98ed_full.mp4",
+    "full_mp4_size_bytes": 481435546,
+    "full_mp4_duration_sec": 2519.41,
+    "split_mode": "copy",
+    "m3u_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-1-6d98ed.m3u",
+    "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-1-6d98ed.m3u8",
+    "status": "ready",
+    "stream_type": "hls_ts"
+  },
+  "002-1-d6c992": {
+    "order": 2,
+    "id": "002-1-d6c992",
+    "title": "المحاضره 1 - فصل رابع - رياضيات",
+    "url_hash": "d6c992cfa12fc11226b917813089f99aae8c30d110c763561be5b52ac28e428b",
+    "release_tag": "lecture-002-1-d6c992",
+    "parts_count": 4,
+    "total_duration_sec": 1829.8,
+    "total_size_bytes": 343250776,
+    "mp4_parts": [
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-1-d6c992/seg_000.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-1-d6c992/seg_001.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-1-d6c992/seg_002.ts",
+      "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-1-d6c992/seg_003.ts"
+    ],
+    "full_mp4_url": "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-002-1-d6c992/002-1-d6c992_full.mp4",
+    "full_mp4_size_bytes": 328384026,
+    "full_mp4_duration_sec": 1829.82,
+    "split_mode": "copy",
+    "m3u_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-1-d6c992.m3u",
+    "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-1-d6c992.m3u8",
+    "status": "ready",
+    "stream_type": "hls_ts"
+  }
+}
