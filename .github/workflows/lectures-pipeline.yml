@@ -1,24 +1,22 @@
-name: Lectures Pipeline (MP4 Direct)
+name: Lectures Pipeline (HLS-TS + M3U8 + Fast + Permanent)
 
 on:
   workflow_dispatch:
     inputs:
-      lecture_title:
-        description: "اسم المحاضرة الأولى"
-        required: true
-        default: ""
-      lecture_url:
-        description: "رابط المحاضرة الأولى"
-        required: true
-        default: ""
-      lecture_2_title:
-        description: "اسم المحاضرة الثانية (اختياري)"
+      batch_size:
+        description: "عدد المحاضرات في التشغيل (0=الكل)"
         required: false
-        default: ""
-      lecture_2_url:
-        description: "رابط المحاضرة الثانية (اختياري)"
+        default: "15"
+      segment_seconds:
+        description: "مدة كل جزء TS (ثانية)"
         required: false
-        default: ""
+        default: "600"
+      keep_original_quality:
+        description: "الحفاظ على الجودة الأصلية (بدون re-encode)"
+        required: false
+        default: "true"
+        type: choice
+        options: ["true", "false"]
 
 concurrency:
   group: lectures-pipeline-${{ github.ref }}
@@ -34,23 +32,20 @@ jobs:
 
     env:
       GH_TOKEN: ${{ github.token }}
+      WORKER_URL: "https://lectures-accelerator.cloud-aserver.workers.dev"
 
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
 
-      - name: Cache pip
+      - name: Cache pip & yt-dlp
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: pip-ytdlp-${{ runner.os }}-py312-v2
+          key: pip-ytdlp-${{ runner.os }}-py312-v11
 
       - name: Install tools
         run: |
@@ -59,331 +54,424 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends ffmpeg aria2 curl jq ca-certificates
           python3 -m pip install --quiet --upgrade --break-system-packages yt-dlp
 
-      - name: Prepare queue
+      - name: Parse lectures.txt → queue
         env:
-          T1: ${{ inputs.lecture_title }}
-          U1: ${{ inputs.lecture_url }}
-          T2: ${{ inputs.lecture_2_title }}
-          U2: ${{ inputs.lecture_2_url }}
+          BATCH: ${{ inputs.batch_size }}
         run: |
           set -euo pipefail
-          mkdir -p videos/parts videos/playlists work
+          mkdir -p videos/parts videos/playlists videos/catalog work
           test -f videos/index.json || echo "{}" > videos/index.json
 
           python3 - <<'PY'
           import hashlib, json, os, re
+          batch = int(os.environ.get("BATCH", "15") or 0)
 
-          index_path = "videos/index.json"
-          try:
-              data = json.load(open(index_path, encoding="utf-8"))
-              if not isinstance(data, dict):
-                  data = {}
-          except Exception:
-              data = {}
+          # قراءة lectures.txt
+          txt_path = None
+          for p in ("lectures.txt", "videos/lectures.txt", "data/lectures.txt"):
+              if os.path.exists(p):
+                  txt_path = p
+                  break
+          if not txt_path:
+              raise SystemExit("ERROR: lectures.txt not found")
 
-          max_order = max([int(v.get("order", 0)) for v in data.values() if isinstance(v, dict)] + [0])
+          text = open(txt_path, encoding="utf-8").read()
+          lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
 
-          inputs = [
-              (os.environ.get("T1", "").strip(), os.environ.get("U1", "").strip()),
-              (os.environ.get("T2", "").strip(), os.environ.get("U2", "").strip()),
-          ]
-
-          queue = []
-          seen = set()
-          for idx, (title, url) in enumerate(inputs, start=1):
-              if not url and not title:
-                  continue
-              if idx == 1 and (not title or not url):
-                  raise SystemExit("lecture_title and lecture_url are required")
-              if not url:
-                  raise SystemExit("lecture_2_url is required when lecture_2_title is provided")
-              if not title:
-                  title = f"lecture_{idx}"
-
-              url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
-              if url_hash in seen:
-                  continue
-              seen.add(url_hash)
-
-              existing_id = existing_order = None
-              for k, v in data.items():
-                  if isinstance(v, dict) and v.get("url_hash") == url_hash:
-                      existing_id, existing_order = k, v.get("order")
-                      break
-
-              if existing_id:
-                  lec_id = existing_id
-                  order = int(existing_order or 1)
+          pairs = []
+          i = 0
+          while i < len(lines):
+              line = lines[i]
+              if "http://" in line or "https://" in line:
+                  m = re.match(r"^(.+?)\s+(https?://.+)$", line)
+                  if m:
+                      pairs.append((m.group(1).strip(), m.group(2).strip()))
+                      i += 1
+                      continue
+                  m = re.match(r"^(.+?)\|\s*(https?://.+)$", line)
+                  if m:
+                      pairs.append((m.group(1).strip(), m.group(2).strip()))
+                      i += 1
+                      continue
+                  if i > 0 and not ("http://" in lines[i-1] or "https://" in lines[i-1]):
+                      pairs.append((lines[i-1], line))
+                      i += 1
+                      continue
+                  raise SystemExit(f"Bad line: {line}")
               else:
-                  max_order += 1
-                  order = max_order
-                  slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").lower()[:24]
-                  short = url_hash[:6]
-                  lec_id = f"{order:03d}-{slug}-{short}" if slug else f"{order:03d}-{short}"
+                  if i + 1 < len(lines) and ("http://" in lines[i+1] or "https://" in lines[i+1]):
+                      pairs.append((line, lines[i+1]))
+                      i += 2
+                      continue
+                  raise SystemExit(f"Lecture without URL: {line}")
 
-              queue.append({"order": order, "id": lec_id, "title": title, "url": url, "url_hash": url_hash})
+          print(f"Loaded: {len(pairs)} lectures")
 
-          with open("work/queue.json", "w", encoding="utf-8") as f:
-              json.dump(queue, f, ensure_ascii=False, indent=2)
-          print(f"Queued {len(queue)} lecture(s).")
+          # الفهرس
+          try:
+              index = json.load(open("videos/index.json", encoding="utf-8"))
+              if not isinstance(index, dict): index = {}
+          except Exception:
+              index = {}
+
+          ready_hashes = set()
+          for v in index.values():
+              if isinstance(v, dict) and v.get("status") == "ready" and v.get("url_hash"):
+                  ready_hashes.add(v["url_hash"])
+
+          max_order = max([int(v.get("order", 0)) for v in index.values() if isinstance(v, dict)] + [0])
+
+          queue, seen = [], set()
+          for title, url in pairs:
+              uh = hashlib.sha256(url.encode()).hexdigest()
+              if uh in seen or uh in ready_hashes: continue
+              seen.add(uh)
+
+              eid = eorder = None
+              for k, v in index.items():
+                  if isinstance(v, dict) and v.get("url_hash") == uh:
+                      eid, eorder = k, v.get("order"); break
+
+              if eid:
+                  lid, order = eid, int(eorder or 1)
+              else:
+                  max_order += 1; order = max_order
+                  slug = re.sub(r"[^A-Za-z0-9\u0600-\u06FF]+", "-", title).strip("-").lower()[:30]
+                  lid = f"{order:03d}-{slug}-{uh[:6]}" if slug else f"{order:03d}-{uh[:6]}"
+
+              queue.append({
+                  "order": order, "id": lid,
+                  "title": title, "url": url, "url_hash": uh,
+              })
+
+          print(f"New lectures: {len(queue)}")
+          if batch > 0 and len(queue) > batch:
+              queue = queue[:batch]
+              print(f"Limited to {batch}")
+
+          json.dump(queue, open("work/queue.json", "w", encoding="utf-8"),
+                    ensure_ascii=False, indent=2)
           PY
 
-      - name: Download, convert to MP4, upload
+      - name: Download + Split TS + Build M3U8 + Upload
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
+          SEG: ${{ inputs.segment_seconds }}
+          KEEP_QUALITY: ${{ inputs.keep_original_quality }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import glob, json, math, os, shutil, subprocess, time
+          import glob, hashlib, json, math, os, subprocess, time
           from concurrent.futures import ThreadPoolExecutor, as_completed
           from urllib.parse import urlsplit
 
-          DOWNLOAD_TIMEOUT_SEC = 2400
+          SEG = int(os.environ.get("SEG", "600"))
+          KEEP_QUALITY = os.environ.get("KEEP_QUALITY", "true").lower() == "true"
+          TMO = 2400
           RETRIES = 3
-          # حد GitHub لكل ملف في الـ Release هو 2GiB — نبقى تحته بهامش أمان
-          MAX_PART_BYTES = int(1.8 * 1024 ** 3)
-          HARD_LIMIT_BYTES = 2 * 1024 ** 3 - 50 * 1024 ** 2
+          PARALLEL = 6
 
           repo = os.environ["REPO_NAME"]
           branch = os.environ["BRANCH_NAME"]
+          worker = (os.environ.get("WORKER_URL") or "").rstrip("/")
           ua = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 
           queue = json.load(open("work/queue.json", encoding="utf-8"))
+          if not queue:
+              print("Queue empty."); raise SystemExit(0)
 
+          print(f"Processing {len(queue)} | parallel={PARALLEL} | seg={SEG}s | keep_quality={KEEP_QUALITY}")
 
-          def run_cmd(cmd, timeout=None):
-              try:
-                  return subprocess.run(cmd, timeout=timeout, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True)
-              except subprocess.TimeoutExpired:
-                  return subprocess.CompletedProcess(cmd, 124, "", "timeout")
+          def cmd(c, timeout=None):
+              return subprocess.run(c, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
+          def valid_ts(p):
+              """فحص سريع لـ TS"""
+              if not os.path.exists(p) or os.path.getsize(p) < 1024: return False
+              r = cmd(["ffprobe","-v","error","-show_entries","format=duration",
+                       "-of","default=noprint_wrappers=1:nokey=1",p], timeout=20)
+              try: return float((r.stdout or "0").strip()) > 0.1
+              except ValueError: return False
 
-          def is_valid_video(path):
-              if not os.path.exists(path) or os.path.getsize(path) <= 0:
+          def valid_mp4(p):
+              if not os.path.exists(p) or os.path.getsize(p) < 1024: return False
+              r = cmd(["ffprobe","-v","error","-show_entries","format=duration",
+                       "-of","default=noprint_wrappers=1:nokey=1",p], timeout=30)
+              try: return float((r.stdout or "0").strip()) > 0.5
+              except ValueError: return False
+
+          # ============ التحميل ============
+          def download(url, out, ref):
+              # 1) yt-dlp للـ m3u8
+              if ".m3u8" in url.lower():
+                  r = cmd([
+                      "yt-dlp","--no-warnings","--no-part",
+                      "--concurrent-fragments","32",
+                      "--retries","3","--fragment-retries","5",
+                      "--user-agent",ua,"--referer",ref,
+                      "--hls-prefer-native",
+                      "-f","best[ext=mp4]/best",
+                      "--remux-video","mp4","-o",out,url
+                  ], timeout=TMO)
+                  if r.returncode == 0 and valid_mp4(out): return True
+
+              # 2) ffmpeg
+              r = cmd([
+                  "ffmpeg","-nostdin","-y","-hide_banner","-loglevel","error",
+                  "-user_agent",ua,"-headers",f"Referer: {ref}\r\n",
+                  "-reconnect","1","-reconnect_streamed","1","-reconnect_delay_max","5",
+                  "-i",url,"-c","copy","-bsf:a","aac_adtstoasc",
+                  "-movflags","+faststart",out
+              ], timeout=TMO)
+              return r.returncode == 0 and valid_mp4(out)
+
+          # ============ التقسيم إلى TS (HLS حقيقي) ============
+          def split_to_ts(raw, out_dir):
+              """
+              تقسيم ذكي إلى TS:
+              - copy أولاً (سريع 30x، لا فقدان جودة)
+              - إذا فشل → re-encode ultrafast (مضمون)
+              """
+              ts_dir = os.path.join(out_dir, "ts")
+              os.makedirs(ts_dir, exist_ok=True)
+              for f in glob.glob(os.path.join(ts_dir, "*.ts")): os.remove(f)
+
+              # محاولة 1: copy (سريع جداً + جودة أصلية)
+              if KEEP_QUALITY:
+                  r = cmd([
+                      "ffmpeg","-nostdin","-y","-hide_banner","-loglevel","error",
+                      "-i", raw, "-c","copy","-map","0",
+                      "-f","hls",
+                      "-hls_time", str(SEG),
+                      "-hls_playlist_type","vod",
+                      "-hls_segment_type","mpegts",
+                      "-hls_flags","independent_segments+delete_segments",
+                      "-hls_list_size","0",
+                      "-hls_segment_filename", os.path.join(ts_dir,"seg_%04d.ts"),
+                      os.path.join(ts_dir,"playlist.m3u8")
+                  ], timeout=TMO)
+                  ts_files = sorted(glob.glob(os.path.join(ts_dir,"seg_*.ts")))
+                  if r.returncode == 0 and ts_files and all(valid_ts(t) for t in ts_files):
+                      return True, "copy", ts_files
+
+              # محاولة 2: re-encode ultrafast (مضمون 100%)
+              for f in glob.glob(os.path.join(ts_dir,"*.ts")): os.remove(f)
+              r = cmd([
+                  "ffmpeg","-nostdin","-y","-hide_banner","-loglevel","error",
+                  "-i", raw,
+                  "-c:v","libx264","-preset","ultrafast","-crf","23",
+                  "-force_key_frames", f"expr:gte(t,n_forced*{SEG})",
+                  "-c:a","aac","-b:a","128k",
+                  "-f","hls",
+                  "-hls_time", str(SEG),
+                  "-hls_playlist_type","vod",
+                  "-hls_segment_type","mpegts",
+                  "-hls_flags","independent_segments",
+                  "-hls_list_size","0",
+                  "-hls_segment_filename", os.path.join(ts_dir,"seg_%04d.ts"),
+                  os.path.join(ts_dir,"playlist.m3u8")
+              ], timeout=TMO)
+              ts_files = sorted(glob.glob(os.path.join(ts_dir,"seg_*.ts")))
+              if r.returncode == 0 and ts_files and all(valid_ts(t) for t in ts_files):
+                  return True, "reencode", ts_files
+
+              return False, "failed", []
+
+          # ============ رفع TS إلى Release ============
+          def upload_files(tag, files, title):
+              if cmd(["gh","release","view",tag]).returncode != 0:
+                  r = cmd(["gh","release","create",tag,"--title",title,
+                           "--notes",f"TS segments for {title}","--latest=false"])
+                  if r.returncode != 0:
+                      return False
+              else:
+                  # حذف القديم
+                  r = cmd(["gh","release","view",tag,"--json","assets"])
+                  if r.returncode == 0:
+                      try:
+                          for a in json.loads(r.stdout).get("assets",[]):
+                              cmd(["gh","release","delete-asset",tag,a["name"],"--yes"])
+                      except Exception:
+                          pass
+
+              def up(p):
+                  for _ in range(3):
+                      if cmd(["gh","release","upload",tag,p,"--clobber"]).returncode == 0:
+                          return True
+                      time.sleep(2)
                   return False
-              r = run_cmd(["ffprobe", "-v", "error", "-select_streams", "v:0",
-                           "-show_entries", "stream=codec_name",
-                           "-of", "default=noprint_wrappers=1:nokey=1", path])
-              return r.returncode == 0 and bool((r.stdout or "").strip())
 
+              with ThreadPoolExecutor(max_workers=6) as ex:
+                  return all(ex.map(up, files))
 
-          def probe_duration(path):
-              r = run_cmd(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                           "-of", "default=noprint_wrappers=1:nokey=1", path])
-              try:
-                  return float((r.stdout or "0").strip())
-              except ValueError:
-                  return 0.0
+          # ============ بناء M3U8 + M3U ============
+          def build_playlists(manifest, lid):
+              parts = manifest["parts"]
+              title = manifest["title"]
+              pd = os.path.join("videos", "playlists")
+              os.makedirs(pd, exist_ok=True)
 
+              # ===== M3U8 (HLS VOD حقيقي) =====
+              max_dur = max([int(math.ceil(float(p["duration_sec"]))) for p in parts] + [SEG])
+              # IMPORTANT: target duration >= max EXTINF (round up)
+              target_dur = max(1, max_dur + 1)
 
-          def download_turbo(url, raw_file, referer):
-              if ".m3u8" in url:
-                  r = run_cmd(["yt-dlp", "--no-warnings", "--no-part",
-                               "--concurrent-fragments", "16",
-                               "--retries", "5", "--fragment-retries", "10",
-                               "--user-agent", ua, "--referer", referer,
-                               "--remux-video", "mp4", "-o", raw_file, url],
-                              timeout=DOWNLOAD_TIMEOUT_SEC)
-                  if r.returncode == 0 and is_valid_video(raw_file):
-                      return True
+              m3u8_lines = [
+                  "#EXTM3U",
+                  "#EXT-X-VERSION:3",
+                  f"#EXT-X-TARGETDURATION:{target_dur}",
+                  "#EXT-X-MEDIA-SEQUENCE:0",
+                  "#EXT-X-PLAYLIST-TYPE:VOD",
+                  "#EXT-X-INDEPENDENT-SEGMENTS",
+              ]
+              for p in parts:
+                  m3u8_lines.append(f"#EXTINF:{float(p['duration_sec']):.3f},")
+                  m3u8_lines.append(p["download_url"])
+              m3u8_lines.append("#EXT-X-ENDLIST")
 
-              r = run_cmd(["aria2c", "-x", "16", "-s", "16", "-k", "1M",
-                           "--file-allocation=none", "--max-tries=5", "--retry-wait=2",
-                           "--connect-timeout=15", "--allow-overwrite=true",
-                           "-U", ua, f"--referer={referer}",
-                           "-d", os.path.dirname(raw_file), "-o", os.path.basename(raw_file), url],
-                          timeout=DOWNLOAD_TIMEOUT_SEC)
-              if r.returncode == 0 and is_valid_video(raw_file):
-                  return True
+              m3u8_path = os.path.join(pd, f"{lid}.m3u8")
+              with open(m3u8_path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(m3u8_lines) + "\n")
 
-              r = run_cmd(["yt-dlp", "--no-warnings", "--no-part",
-                           "--concurrent-fragments", "12",
-                           "--retries", "5", "--fragment-retries", "10",
-                           "--user-agent", ua, "--referer", referer,
-                           "--remux-video", "mp4", "-o", raw_file, url],
-                          timeout=DOWNLOAD_TIMEOUT_SEC)
-              if r.returncode == 0 and is_valid_video(raw_file):
-                  return True
+              # ===== M3U (متوافق مع كل شيء) =====
+              m3u_lines = ["#EXTM3U"]
+              for p in parts:
+                  dur = max(1, int(round(float(p["duration_sec"]))))
+                  m3u_lines.append(f"#EXTINF:{dur},{title} - جزء {p['index']}/{len(parts)}")
+                  m3u_lines.append(p["download_url"])
 
-              r = run_cmd(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
-                           "-user_agent", ua, "-headers", f"Referer: {referer}\r\n",
-                           "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-                           "-i", url, "-c", "copy", "-movflags", "+faststart", raw_file],
-                          timeout=DOWNLOAD_TIMEOUT_SEC)
-              return r.returncode == 0 and is_valid_video(raw_file)
+              m3u_path = os.path.join(pd, f"{lid}.m3u")
+              with open(m3u_path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(m3u_lines) + "\n")
 
+              return (
+                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lid}.m3u",
+                  f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lid}.m3u8",
+              )
 
-          def to_faststart_mp4(src, dst):
-              """MP4 جاهز للتشغيل المباشر (moov في أول الملف) — نسخ بدون إعادة ترميز."""
-              r = run_cmd(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
-                           "-i", src, "-map", "0:v:0", "-map", "0:a?",
-                           "-c", "copy", "-movflags", "+faststart", dst], timeout=3600)
-              if r.returncode == 0 and is_valid_video(dst):
-                  return True
-              # احتياط: إعادة ترميز لو الصيغة غير متوافقة مع MP4
-              r = run_cmd(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
-                           "-i", src, "-map", "0:v:0", "-map", "0:a?",
-                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-                           "-movflags", "+faststart", dst], timeout=10800)
-              return r.returncode == 0 and is_valid_video(dst)
+          # ============ معالجة محاضرة ============
+          def process(item):
+              lid = item["id"]
+              order = int(item["order"])
+              title = item["title"]
+              url = item["url"]
+              uh = item["url_hash"]
+              tag = f"lecture-{lid}"
+              out_dir = f"videos/parts/{lid}"
+              raw = f"work/{lid}_src.mp4"
 
+              os.makedirs(out_dir, exist_ok=True)
 
-          def write_result(res):
-              with open(os.path.join("work", f"result_{res['id']}.json"), "w", encoding="utf-8") as f:
-                  json.dump(res, f, ensure_ascii=False, indent=2)
-
-
-          def write_fail(item, reason):
-              shutil.rmtree(os.path.join("work", item["id"]), ignore_errors=True)
-              res = {"order": int(item["order"]), "id": item["id"], "title": item["title"],
-                     "url_hash": item["url_hash"], "release_tag": f"lecture-{item['id']}",
-                     "status": "failed", "error": reason}
-              write_result(res)
-              print(f"FAIL [{item['id']}]: {reason}")
-              return res
-
-
-          def process_lecture(item):
-              lec_id, title, url = item["id"], item["title"], item["url"]
-              order, url_hash = int(item["order"]), item["url_hash"]
-              tag = f"lecture-{lec_id}"
-
-              work_dir = os.path.join("work", lec_id)
-              parts_dir = os.path.join(work_dir, "parts")
-              manifest_dir = os.path.join("videos", "parts", lec_id)
-              raw_file = os.path.join(work_dir, "source.mp4")
-              full_file = os.path.join(work_dir, "full.mp4")
-              shutil.rmtree(work_dir, ignore_errors=True)
-              os.makedirs(parts_dir, exist_ok=True)
-              os.makedirs(manifest_dir, exist_ok=True)
+              def fail(reason):
+                  for p in glob.glob(f"work/{lid}*"):
+                      try: os.remove(p)
+                      except: pass
+                  for p in glob.glob(f"{out_dir}/ts/*.ts"):
+                      try: os.remove(p)
+                      except: pass
+                  res = {"order": order, "id": lid, "title": title,
+                         "url_hash": uh, "status": "failed", "error": reason}
+                  json.dump(res, open(f"work/result_{lid}.json", "w", encoding="utf-8"),
+                            ensure_ascii=False, indent=2)
+                  print(f"❌ [{lid}] {title}: {reason}")
+                  return res
 
               u = urlsplit(url)
-              referer = f"{u.scheme}://{u.netloc}/" if u.scheme and u.netloc else ""
+              ref = "https://app.oxygen-academy.online/" if "oxygen-academy" in (u.netloc or "") else (f"{u.scheme}://{u.netloc}/" if u.scheme else "")
 
-              # 1) تحميل
+              print(f"▶ [{lid}] {title}")
+
+              # التحميل
               ok = False
-              for attempt in range(1, RETRIES + 1):
-                  print(f"DOWNLOAD [{lec_id}] {attempt}/{RETRIES}: {title}")
-                  if download_turbo(url, raw_file, referer):
+              for a in range(1, RETRIES + 1):
+                  print(f"  ⬇ download attempt {a}/{RETRIES}")
+                  if download(url, raw, ref):
                       ok = True
                       break
-                  time.sleep(2)
+                  time.sleep(3)
               if not ok:
-                  return write_fail(item, "download failed")
+                  return fail("download failed")
 
-              # 2) تحويل إلى MP4 مع faststart
-              if not to_faststart_mp4(raw_file, full_file):
-                  return write_fail(item, "mp4 conversion failed")
-              os.remove(raw_file)
+              # التقسيم إلى TS
+              print(f"  ✂ split to TS (seg={SEG}s)...")
+              sok, smode, ts_files = split_to_ts(raw, out_dir)
+              if not sok:
+                  return fail("split failed")
+              print(f"  ✅ split: {smode}, {len(ts_files)} TS segments")
 
-              dur = probe_duration(full_file)
-              if dur <= 0:
-                  return write_fail(item, "invalid duration")
-              size = os.path.getsize(full_file)
+              # حذف المصدر
+              if os.path.exists(raw):
+                  os.remove(raw)
 
-              # 3) ملف واحد لو يقل عن 1.8GB، وإلا تقسيم بحجم آمن
-              if size <= MAX_PART_BYTES:
-                  shutil.move(full_file, os.path.join(parts_dir, "part_001.mp4"))
-              else:
-                  n = math.ceil(size / (MAX_PART_BYTES * 0.75))
-                  seg = max(60, math.ceil(dur / n))
-                  r = run_cmd(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
-                               "-i", full_file, "-map", "0", "-c", "copy",
-                               "-f", "segment", "-segment_time", str(seg),
-                               "-segment_format", "mp4",
-                               "-segment_format_options", "movflags=+faststart",
-                               "-reset_timestamps", "1",
-                               os.path.join(parts_dir, "part_%03d.mp4")], timeout=3600)
-                  if r.returncode != 0:
-                      return write_fail(item, "split failed")
-                  os.remove(full_file)
+              # رفع TS إلى Release
+              print(f"  ⬆ uploading {len(ts_files)} TS files...")
+              if not upload_files(tag, ts_files, title):
+                  return fail("upload failed")
 
-              part_files = sorted(glob.glob(os.path.join(parts_dir, "part_*.mp4")))
-              if not part_files:
-                  return write_fail(item, "no parts generated")
-              for p in part_files:
-                  if not is_valid_video(p):
-                      return write_fail(item, f"invalid part: {os.path.basename(p)}")
-                  if os.path.getsize(p) > HARD_LIMIT_BYTES:
-                      return write_fail(item, f"part too large: {os.path.basename(p)}")
-
-              # 4) Release جديد نظيف (يحذف القديم عشان ما تبقى أجزاء قديمة)
-              if run_cmd(["gh", "release", "view", tag]).returncode == 0:
-                  run_cmd(["gh", "release", "delete", tag, "--yes", "--cleanup-tag"])
-              r = run_cmd(["gh", "release", "create", tag, "--title", title,
-                           "--notes", f"MP4 for {title}", "--latest=false"])
-              if r.returncode != 0:
-                  return write_fail(item, "release create failed")
-
-              def upload_one(p):
-                  for _ in range(3):
-                      if run_cmd(["gh", "release", "upload", tag, p, "--clobber"],
-                                 timeout=3000).returncode == 0:
-                          return True
-                      time.sleep(3)
-                  return False
-
-              with ThreadPoolExecutor(max_workers=3) as ex:
-                  if not all(ex.map(upload_one, part_files)):
-                      return write_fail(item, "release upload failed")
-
-              # 5) بيانات الأجزاء + قائمة M3U بروابط MP4 مباشرة
-              parts = []
-              for idx, p in enumerate(part_files, start=1):
-                  name = os.path.basename(p)
-                  parts.append({
-                      "index": idx,
-                      "file": name,
+              # فحص + manifest
+              def insp(args):
+                  i, p = args
+                  n = os.path.basename(p)
+                  d_r = cmd(["ffprobe","-v","error","-show_entries","format=duration",
+                             "-of","default=noprint_wrappers=1:nokey=1", p], timeout=20)
+                  try: d = float((d_r.stdout or "0").strip())
+                  except: d = 0.0
+                  return {
+                      "index": i,
+                      "file": n,
                       "size_bytes": os.path.getsize(p),
-                      "duration_sec": round(probe_duration(p), 2),
-                      "download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
-                  })
+                      "duration_sec": round(d, 3),
+                      "download_url": f"https://github.com/{repo}/releases/download/{tag}/{n}",
+                  }
 
-              os.makedirs(os.path.join("videos", "playlists"), exist_ok=True)
-              lines = ["#EXTM3U"]
-              for p in parts:
-                  label = title if len(parts) == 1 else f"{title} - Part {p['index']}"
-                  lines.append(f"#EXTINF:{max(1, int(round(p['duration_sec'])))},{label}")
-                  lines.append(p["download_url"])
-              with open(os.path.join("videos", "playlists", f"{lec_id}.m3u"), "w", encoding="utf-8") as f:
-                  f.write("\n".join(lines) + "\n")
+              with ThreadPoolExecutor(max_workers=6) as ex:
+                  parts = list(ex.map(insp, enumerate(ts_files, start=1)))
 
-              res = {
-                  "order": order, "id": lec_id, "title": title,
-                  "url_hash": url_hash, "release_tag": tag,
-                  "status": "ready", "stream_type": "mp4",
+              manifest = {
+                  "order": order, "id": lid, "title": title,
+                  "url_hash": uh, "release_tag": tag,
                   "parts_count": len(parts),
                   "total_duration_sec": round(sum(p["duration_sec"] for p in parts), 2),
                   "total_size_bytes": sum(p["size_bytes"] for p in parts),
-                  "mp4_parts": [p["download_url"] for p in parts],
+                  "split_mode": smode,
                   "parts": parts,
-                  "m3u_raw_url": f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lec_id}.m3u",
+                  "status": "ready",
+                  "stream_type": "hls_ts",
               }
-              with open(os.path.join(manifest_dir, "manifest.json"), "w", encoding="utf-8") as f:
-                  json.dump(res, f, ensure_ascii=False, indent=2)
-              write_result(res)
-              shutil.rmtree(work_dir, ignore_errors=True)
-              print(f"DONE [{lec_id}]: {title} -> {parts[0]['download_url']}")
+
+              m3u_url, m3u8_url = build_playlists(manifest, lid)
+              manifest["m3u_raw_url"] = m3u_url
+              manifest["m3u8_raw_url"] = m3u8_url
+              manifest["worker_m3u8_url"] = f"{worker}/?url={m3u8_url}" if worker else None
+              manifest["worker_m3u_url"] = f"{worker}/?url={m3u_url}" if worker else None
+
+              json.dump(manifest, open(f"{out_dir}/manifest.json", "w", encoding="utf-8"),
+                        ensure_ascii=False, indent=2)
+
+              # حذف TS بعد الرفع
+              for p in ts_files:
+                  try: os.remove(p)
+                  except: pass
+
+              res = {k: v for k, v in manifest.items() if k != "parts"}
+              json.dump(res, open(f"work/result_{lid}.json", "w", encoding="utf-8"),
+                        ensure_ascii=False, indent=2)
+
+              print(f"  ✅ DONE [{lid}] — {len(parts)} parts, {manifest['total_duration_sec']}s")
               return res
 
-
-          def safe_process(item):
-              try:
-                  return process_lecture(item)
-              except Exception as e:
-                  return write_fail(item, f"exception: {e}")
-
-
-          workers = min(2, max(1, len(queue)))
-          with ThreadPoolExecutor(max_workers=workers) as ex:
-              for fut in as_completed([ex.submit(safe_process, i) for i in queue]):
-                  fut.result()
+          with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+              futs = [ex.submit(process, item) for item in queue]
+              done = 0
+              for f in as_completed(futs):
+                  done += 1
+                  try: f.result()
+                  except Exception as e: print(f"Worker error: {e}")
+                  print(f"Progress: {done}/{len(queue)}")
           PY
 
-      - name: Update catalog and master playlist
+      - name: Build catalog & playlists
         env:
           REPO_NAME: ${{ github.repository }}
           BRANCH_NAME: ${{ github.ref_name }}
@@ -391,16 +479,14 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import glob, json, os
-
           repo = os.environ["REPO_NAME"]
           branch = os.environ["BRANCH_NAME"]
-          raw = f"https://raw.githubusercontent.com/{repo}/{branch}/videos"
+          worker = (os.environ.get("WORKER_URL") or "").rstrip("/")
 
-          index_path = "videos/index.json"
-          data = json.load(open(index_path, encoding="utf-8"))
+          data = json.load(open("videos/index.json", encoding="utf-8"))
 
-          for res_path in sorted(glob.glob("work/result_*.json")):
-              res = json.load(open(res_path, encoding="utf-8"))
+          for rp in sorted(glob.glob("work/result_*.json")):
+              res = json.load(open(rp, encoding="utf-8"))
               mid = res["id"]
               prev = data.get(mid, {})
               if res.get("status") != "ready" and prev.get("status") == "ready":
@@ -409,85 +495,94 @@ jobs:
               else:
                   data[mid] = res
 
-          with open(index_path, "w", encoding="utf-8") as f:
-              json.dump(data, f, ensure_ascii=False, indent=2)
-
-          # حذف ملفات m3u8 القديمة (لم تعد مستخدمة)
-          for p in glob.glob("videos/playlists/*.m3u8"):
-              os.remove(p)
-          if os.path.exists("videos/all_lectures_m3u8.json"):
-              os.remove("videos/all_lectures_m3u8.json")
+          json.dump(data, open("videos/index.json", "w", encoding="utf-8"),
+                    ensure_ascii=False, indent=2)
 
           ordered = sorted([v for v in data.values() if isinstance(v, dict)],
                            key=lambda x: int(x.get("order", 999999)))
 
-          lectures_out, master, links = [], ["#EXTM3U", ""], []
+          # القائمة الرئيسية + كتالوج
+          master_lines = ["#EXTM3U"]
+          lectures_out = []
 
           for item in ordered:
-              lec_id = item.get("id")
-              title = item.get("title", lec_id)
-              status = item.get("status", "unknown")
-              order = item.get("order")
+              if item.get("status") != "ready": continue
+              lid = item.get("id")
+              title = item.get("title", lid)
+              m3u = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lid}.m3u"
+              m3u8 = f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlists/{lid}.m3u8"
+              td = int(round(float(item.get("total_duration_sec", 0) or 0)))
 
-              parts = item.get("parts") or [
-                  {"index": i + 1, "download_url": u, "duration_sec": -1}
-                  for i, u in enumerate(item.get("mp4_parts", []))
-              ]
+              # مفضل: m3u8 عبر Worker (HLS حقيقي)
+              playback_url = f"{worker}/?url={m3u8}" if worker else m3u8
+              master_lines.append(f'#EXTINF:{td or 3600} group-title="المحاضرات",{item.get("order")}. {title}')
+              master_lines.append(playback_url)
 
               lectures_out.append({
-                  "order": order, "id": lec_id, "title": title, "status": status,
-                  "parts_count": len(parts),
-                  "total_duration_sec": item.get("total_duration_sec", 0),
-                  "m3u_raw_url": f"{raw}/playlists/{lec_id}.m3u",
-                  "mp4_parts": [p["download_url"] for p in parts],
-                  "error": item.get("error", ""),
+                  "order": item.get("order"),
+                  "id": lid,
+                  "title": title,
+                  "status": "ready",
+                  "parts_count": item.get("parts_count", 0),
+                  "total_duration_sec": td,
+                  "total_size_bytes": item.get("total_size_bytes", 0),
+                  "split_mode": item.get("split_mode", ""),
+                  "m3u_raw_url": m3u,
+                  "m3u8_raw_url": m3u8,
+                  "worker_m3u8_url": f"{worker}/?url={m3u8}" if worker else None,
+                  "worker_m3u_url": f"{worker}/?url={m3u}" if worker else None,
               })
 
-              if status != "ready":
-                  continue
-              for p in parts:
-                  label = f"{order}. {title}" if len(parts) == 1 else f"{order}. {title} - Part {p['index']}"
-                  d = p.get("duration_sec", -1)
-                  d = int(round(d)) if d and d > 0 else -1
-                  master.append(f'#EXTINF:{d} group-title="Lectures",{label}')
-                  master.append(p["download_url"])
-                  links.append(f"{label} | {p['download_url']}")
+          catalog = {
+              "repo": repo,
+              "branch": branch,
+              "worker_url": worker,
+              "total_lectures": len(lectures_out),
+              "master_playlist_raw_url": f"https://raw.githubusercontent.com/{repo}/{branch}/videos/playlist.m3u",
+              "catalog_json_raw_url": f"https://raw.githubusercontent.com/{repo}/{branch}/videos/all_lectures.json",
+              "lectures": lectures_out,
+          }
+          json.dump(catalog, open("videos/all_lectures.json", "w", encoding="utf-8"),
+                    ensure_ascii=False, indent=2)
+          open("videos/playlist.m3u", "w", encoding="utf-8").write("\n".join(master_lines) + "\n")
 
-          with open("videos/catalog.json", "w", encoding="utf-8") as f:
-              json.dump({"repo": repo, "branch": branch, "total_lectures": len(lectures_out),
-                         "master_playlist_raw_url": f"{raw}/playlist.m3u",
-                         "lectures": lectures_out}, f, ensure_ascii=False, indent=2)
-
-          with open("videos/playlist.m3u", "w", encoding="utf-8") as f:
-              f.write("\n".join(master) + "\n")
-
-          with open("videos/links.txt", "w", encoding="utf-8") as f:
-              f.write("\n".join(links) + ("\n" if links else ""))
-
-          md = ["# فهرس المحاضرات", "",
-                f"- **قائمة كل المحاضرات (M3U):** `{raw}/playlist.m3u`", ""]
+          # index.md
+          md = [
+              "# 📚 فهرس المحاضرات",
+              "",
+              f"- **Worker:** `{worker}`",
+              f"- **عدد المحاضرات:** {len(lectures_out)}",
+              f"- **القائمة الرئيسية:** `{catalog['master_playlist_raw_url']}`",
+              f"- **JSON:** `{catalog['catalog_json_raw_url']}`",
+              "",
+              "## طرق المشاهدة",
+              "",
+              "**الأسرع (HLS عبر Worker):** افتح `playlist.m3u` في VLC/MX/Televizo",
+              "",
+              "**مباشر لكل محاضرة:**",
+              "",
+          ]
           for it in lectures_out:
-              md.append(f"## {it['order']}. {it['title']}")
-              md.append(f"- الحالة: `{it['status']}`")
-              for i, u in enumerate(it["mp4_parts"], 1):
-                  md.append(f"- MP4 {i}: `{u}`")
-              if it.get("error"):
-                  md.append(f"- سبب الفشل: `{it['error']}`")
+              md.append(f"### {it['order']}. {it['title']}")
+              md.append(f"- المدة: `{it['total_duration_sec']}s` | الأجزاء: `{it['parts_count']}` | الوضع: `{it['split_mode']}`")
+              md.append(f"- **M3U8 (HLS):** `{it['worker_m3u8_url'] or it['m3u8_raw_url']}`")
+              md.append(f"- **M3U:** `{it['worker_m3u_url'] or it['m3u_raw_url']}`")
+              md.append(f"- أصلي: `{it['m3u8_raw_url']}`")
               md.append("")
-          with open("videos/index.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(md))
+          open("videos/index.md", "w", encoding="utf-8").write("\n".join(md))
+
+          print(f"✅ Catalog: {len(lectures_out)} lectures")
           PY
 
-      - name: Commit and push
+      - name: Commit & push
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A videos/
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
+          git add videos/
+          if git diff --cached --quiet; then echo "No changes."
           else
-            git commit -m "Sync lectures (MP4 direct)"
+            git commit -m "Sync HLS-TS lectures + M3U8"
             git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
             git push
           fi
