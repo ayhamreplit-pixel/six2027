@@ -10,3 +10,7 @@
 ## 2. الفصل الثالث - المحاضرة 2
 - الحالة: `ready`
 - رابط `m3u8` raw: `https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-2-474b12.m3u8`
+
+## 3. تيست
+- الحالة: `ready`
+- رابط `m3u8` raw: `https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/003-6d98ed.m3u8`

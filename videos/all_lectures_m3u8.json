@@ -1,7 +1,7 @@
 {
   "repo": "ayhamreplit-pixel/six2027",
   "branch": "main",
-  "total_lectures": 2,
+  "total_lectures": 3,
   "master_playlist_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlist.m3u",
   "all_lectures_m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/all_lectures_m3u8.json",
   "lectures": [
@@ -14,6 +14,7 @@
       "total_duration_sec": 2519.15,
       "stream_type": "hls_vod",
       "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-1-bf2fd2.m3u8",
+      "mp4_parts": [],
       "error": ""
     },
     {
@@ -25,6 +26,25 @@
       "total_duration_sec": 3809.82,
       "stream_type": "hls_vod",
       "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/002-2-474b12.m3u8",
+      "mp4_parts": [],
+      "error": ""
+    },
+    {
+      "order": 3,
+      "id": "003-6d98ed",
+      "title": "تيست",
+      "status": "ready",
+      "parts_count": 5,
+      "total_duration_sec": 2519.15,
+      "stream_type": "hls_vod",
+      "m3u8_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/003-6d98ed.m3u8",
+      "mp4_parts": [
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-003-6d98ed/part_000.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-003-6d98ed/part_001.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-003-6d98ed/part_002.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-003-6d98ed/part_003.mp4",
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-003-6d98ed/part_004.mp4"
+      ],
       "error": ""
     }
   ]
