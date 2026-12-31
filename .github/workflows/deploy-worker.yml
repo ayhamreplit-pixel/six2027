@@ -1,0 +1,28 @@
+name: Deploy Cloudflare Worker
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'worker/**'
+      - '.github/workflows/deploy-worker.yml'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: cfut_AyjnIJBMVR5yuQP8jokhAXxy3WpHhYANbb0eMBpv6c58205e
+          accountId: 339841001f445974902a835c46a7701f
+          command: deploy
+          workingDirectory: worker
+
+      - name: Verify
+        run: |
+          echo "✅ Worker URL: https://lectures-accelerator.cloud-aserver.workers.dev"
+          sleep 8
+          curl -s https://lectures-accelerator.cloud-aserver.workers.dev/health || echo "deploying..."
