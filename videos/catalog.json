@@ -1,0 +1,21 @@
+{
+  "repo": "ayhamreplit-pixel/six2027",
+  "branch": "main",
+  "total_lectures": 1,
+  "master_playlist_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlist.m3u",
+  "lectures": [
+    {
+      "order": 1,
+      "id": "001-a3c39c",
+      "title": "تجربه للميوين",
+      "status": "ready",
+      "parts_count": 1,
+      "total_duration_sec": 3575.06,
+      "m3u_raw_url": "https://raw.githubusercontent.com/ayhamreplit-pixel/six2027/main/videos/playlists/001-a3c39c.m3u",
+      "mp4_parts": [
+        "https://github.com/ayhamreplit-pixel/six2027/releases/download/lecture-001-a3c39c/part_001.mp4"
+      ],
+      "error": ""
+    }
+  ]
+}
