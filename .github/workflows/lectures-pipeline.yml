@@ -33,18 +33,17 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Python & yt-dlp cache
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install fast download & media tools
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg aria2 curl jq ca-certificates
-          python3 -m pip install --quiet --upgrade --break-system-packages yt-dlp || python3 -m pip install --quiet --upgrade yt-dlp
+          python3 -m pip install --quiet --upgrade --break-system-packages yt-dlp
 
       - name: Prepare and register lecture
         env:
@@ -64,7 +63,12 @@ jobs:
               raise SystemExit("lecture_title and lecture_url are required")
 
           index_path = "videos/index.json"
-          data = json.load(open(index_path, encoding="utf-8"))
+          try:
+              data = json.load(open(index_path, encoding="utf-8"))
+              if not isinstance(data, dict):
+                  data = {}
+          except Exception:
+              data = {}
 
           url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
           existing_id = None
@@ -77,7 +81,7 @@ jobs:
 
           if existing_id:
               lec_id = existing_id
-              order = existing_order or 1
+              order = int(existing_order or 1)
           else:
               max_order = max([int(v.get("order", 0)) for v in data.values() if isinstance(v, dict)] + [0])
               order = max_order + 1
@@ -113,10 +117,12 @@ jobs:
           out_dir="videos/parts/${id}"
           raw_file="work/${id}_source.mp4"
           tag="lecture-${id}"
+          ua="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
+          referer="$(python3 -c 'import sys; from urllib.parse import urlsplit; u=urlsplit(sys.argv[1]); print(f"{u.scheme}://{u.netloc}/")' "$url")"
 
           record_failure() {
             local reason="$1"
-            rm -f "${work_prefix:-work/${id}}"* "${out_dir}"/part_*.mp4
+            rm -f "work/${id}"* "${out_dir}"/part_*.mp4
             jq -n \
               --argjson order "$order" \
               --arg id "$id" \
@@ -130,40 +136,41 @@ jobs:
           }
 
           mkdir -p "$out_dir"
-          rm -f "${out_dir}"/part_*.mp4 "$raw_file"
+          rm -f "${out_dir}"/part_*.mp4 "work/${id}"*
 
           download_turbo() {
             local src="$1" dst="$2"
-            # 1) إذا كان HLS (.m3u8) استخدم yt-dlp مع تحميل متوازٍ للمقاطع
+
             if [[ "$src" == *".m3u8"* ]]; then
               if timeout "$DOWNLOAD_TIMEOUT_SEC" yt-dlp \
                 --no-warnings --no-part --concurrent-fragments 16 \
                 --retries 5 --fragment-retries 10 \
+                --user-agent "$ua" --referer "$referer" \
                 --remux-video mp4 \
-                -o "$dst" "$src"; then
+                -o "$dst" "$src" 2>/dev/null; then
                 return 0
               fi
             fi
 
-            # 2) تحميل متعدد الاتصالات عبر aria2c للملفات المباشرة
             if timeout "$DOWNLOAD_TIMEOUT_SEC" aria2c \
               -x 16 -s 16 -k 1M --file-allocation=none \
               --max-tries=5 --retry-wait=2 --connect-timeout=15 \
+              -U "$ua" --referer="$referer" \
               -d "$(dirname "$dst")" -o "$(basename "$dst")" "$src" 2>/dev/null; then
               return 0
             fi
 
-            # 3) محاولة yt-dlp العامة (تدعم قوائم وبثوث كثيرة)
             if timeout "$DOWNLOAD_TIMEOUT_SEC" yt-dlp \
               --no-warnings --no-part --concurrent-fragments 12 \
               --retries 5 --fragment-retries 10 \
+              --user-agent "$ua" --referer "$referer" \
               --remux-video mp4 \
               -o "$dst" "$src" 2>/dev/null; then
               return 0
             fi
 
-            # 4) fallback أخير عبر ffmpeg مع إعادة اتصال
             timeout "$DOWNLOAD_TIMEOUT_SEC" ffmpeg -nostdin -y -hide_banner -loglevel error \
+              -user_agent "$ua" -headers "Referer: ${referer}\r\n" \
               -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 \
               -i "$src" -c copy -bsf:a aac_adtstoasc -movflags +faststart "$dst"
           }
@@ -171,20 +178,19 @@ jobs:
           ok=0
           for attempt in $(seq 1 "$RETRIES"); do
             echo "TURBO DOWNLOAD attempt $attempt/$RETRIES: $title"
-            if download_turbo "$url" "$raw_file"; then
+            if download_turbo "$url" "$raw_file" && [ -s "$raw_file" ]; then
               ok=1
               break
             fi
             sleep 2
           done
 
-          if [ "$ok" -ne 1 ] || [ ! -s "$raw_file" ]; then
+          if [ "$ok" -ne 1 ]; then
             record_failure "download failed after turbo & fallback attempts"
             exit 0
           fi
 
-          # تأكد من أن الحاوية MP4 جاهزة للتقسيم السريع
-          if [[ "$raw_file" != *.mp4 ]] || ! ffprobe -v error "$raw_file" >/dev/null 2>&1; then
+          if ! ffprobe -v error "$raw_file" >/dev/null 2>&1; then
             tmp_mp4="work/${id}_remux.mp4"
             ffmpeg -nostdin -y -hide_banner -loglevel error \
               -i "$raw_file" -c copy -movflags +faststart "$tmp_mp4" && mv "$tmp_mp4" "$raw_file"
@@ -210,7 +216,7 @@ jobs:
               exit 0
             }
           fi
-          rm -f "$raw_file"
+          rm -f "work/${id}"*
 
           if ! ls "${out_dir}"/part_*.mp4 >/dev/null 2>&1; then
             record_failure "no parts generated"
@@ -231,11 +237,12 @@ jobs:
             fi
           fi
 
-          # رفع متوازٍ للأجزاء عبر xargs
-          ls -1 "${out_dir}"/part_*.mp4 | xargs -n 1 -P 4 -I{} gh release upload "$tag" "{}" --clobber || {
-            record_failure "release upload failed"
-            exit 0
-          }
+          for part in "${out_dir}"/part_*.mp4; do
+            gh release upload "$tag" "$part" --clobber || {
+              record_failure "release upload failed on $(basename "$part")"
+              exit 0
+            }
+          done
 
           OUT_DIR="$out_dir" \
           LEC_ORDER="$order" \
